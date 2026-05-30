@@ -1,0 +1,57 @@
+{
+    "## Comment" = "Do NOT change this file, Gorm maintains it";
+    FirstResponder = {
+	Actions = (
+	    "showAboutPanel:",
+	    "showDocumentInfo:",
+	    "showInfoPanel:",
+	    "showPreferences:"
+	);
+	Super = NSObject;
+    };
+    InfoPanel = {
+	Actions = (
+	);
+	Outlets = (
+	    "_fileNameField",
+	    "_fileSizeField",
+	    "_titleField",
+	    "_authorField",
+	    "_subjectField",
+	    "_creatorField",
+	    "_producerField",
+	    "_creationDateField",
+	    "_modificationDateField",
+	    "_pageSizeField",
+	    "_pageCountField",
+	    "_fileNameField",
+	    "_fileSizeField",
+	    "_titleField",
+	    "_authorField",
+	    "_subjectField",
+	    "_creatorField",
+	    "_producerField",
+	    "_creationDateField",
+	    "_modificationDateField",
+	    "_pageSizeField",
+	    "_pageCountField"
+	);
+	Super = NSPanel;
+    };
+    PDFViewerController = {
+	Actions = (
+	    "showAboutPanel:",
+	    "showInfoPanel:",
+	    "showPreferences:"
+	);
+	Outlets = (
+	    "_aboutPanel",
+	    "_infoPanel",
+	    "_preferencesPanel",
+	    "_aboutPanel",
+	    "_infoPanel",
+	    "_preferencesPanel"
+	);
+	Super = NSDocumentController;
+    };
+}

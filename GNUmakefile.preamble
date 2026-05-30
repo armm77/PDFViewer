@@ -1,0 +1,12 @@
+ADDITIONAL_OBJCFLAGS += \
+    $(shell pkg-config --cflags poppler-glib) \
+    $(shell pkg-config --cflags cairo) \
+    -fobjc-arc \
+    -Wall \
+    -Wno-import \
+    -fno-strict-aliasing
+
+ADDITIONAL_LDFLAGS += \
+    $(shell pkg-config --libs poppler-glib) \
+    $(shell pkg-config --libs cairo) \
+    -ldispatch

@@ -1,0 +1,59 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//GNUstep//DTD plist 0.9//EN"
+    "http://www.gnustep.org/plist-0_9.xml">
+<plist version="0.9">
+<dict>
+  <key>ApplicationName</key>
+  <string>PDFViewer</string>
+
+  <key>NSIcon</key>
+  <string>PDFViewer.App.tiff</string>
+
+  <key>CFBundleIconFile</key>
+  <string>PDFViewer</string>
+
+  <key>ApplicationDescription</key>
+  <string>PDF viewer for the NEXTSPACE desktop</string>
+
+  <key>ApplicationRelease</key>
+  <string>0.1.0</string>
+
+  <key>NSPrincipalClass</key>
+  <string>NSApplication</string>
+
+  <key>NSMainNibFile</key>
+  <string>PDFViewer</string>
+
+  <!-- Custom NSDocumentController subclass — must match class name exactly -->
+  <key>NSDocumentController</key>
+  <string>PDFViewerController</string>
+
+  <!-- Document types: NSUnixExtensions is the correct key for GNUstep -->
+  <key>NSTypes</key>
+  <array>
+    <dict>
+      <key>NSName</key>
+      <string>PDF Document</string>
+
+      <key>NSHumanReadableName</key>
+      <string>PDF Document</string>
+
+      <key>NSDocumentClass</key>
+      <string>PDFViewerDocument</string>
+
+      <key>NSRole</key>
+      <string>Viewer</string>
+
+      <key>NSUnixExtensions</key>
+      <array>
+        <string>pdf</string>
+      </array>
+
+      <key>NSMIMETypes</key>
+      <array>
+        <string>application/pdf</string>
+      </array>
+    </dict>
+  </array>
+</dict>
+</plist>

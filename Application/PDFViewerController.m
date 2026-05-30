@@ -1,0 +1,188 @@
+/*
+    Project: PDFViewer
+    Copyright (C) 2026 Andres Morales
+
+    This program is free software; you can redistribute it and/or modify
+    it under the terms of the GNU General Public License as published by
+    the Free Software Foundation; either version 2 of the License, or
+    (at your option) any later version.
+*/
+#import "PDFViewerController.h"
+#import "../Document/WindowController.h"
+#import "../Document/PDFViewerDocument.h"
+
+@interface PDFViewerController ()
+{
+    __weak WindowController *_activeWindowController;
+}
+@end
+#import "../Document/PDFViewerDocument.h"
+#import "../Panels/AboutPanel.h"
+#import "../Panels/InfoPanel.h"
+
+@implementation PDFViewerController
+
+/* ── NSDocumentController overrides ── */
+
+/**
+ * Returns the document class for a given type name.
+ * This is how GNUstep maps a type string to an NSDocument subclass.
+ */
+- (Class)documentClassForType:(NSString *)typeName
+{
+    if ([typeName isEqualToString:@"PDF Document"]) {
+        return [PDFViewerDocument class];
+    }
+    return [super documentClassForType:typeName];
+}
+
+- (NSString *)defaultType
+{
+    return @"PDF Document";
+}
+
+- (NSArray *)fileExtensionsFromType:(NSString *)typeName
+{
+    if ([typeName isEqualToString:@"PDF Document"]) {
+        return @[@"pdf", @"PDF"];
+    }
+    return [super fileExtensionsFromType:typeName];
+}
+
+- (NSString *)typeFromFileExtension:(NSString *)extension
+{
+    if ([[extension lowercaseString] isEqualToString:@"pdf"]) {
+        return @"PDF Document";
+    }
+    return [super typeFromFileExtension:extension];
+}
+
+/* ── NSApplicationDelegate ── */
+
+- (void)applicationDidFinishLaunching:(NSNotification *)notification
+{
+    /* Pre-load printer list in background so NSPrintPanel opens faster */
+    dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_LOW, 0), ^{
+        [NSPrinter printerNames];
+    });
+
+    NSImage *icon = [NSImage imageNamed:@"PDFViewer.App"];
+    if (icon != nil) {
+        [NSApp setApplicationIconImage:icon];
+    }
+
+    NSDictionary *defaults = @{
+        @"PDFPageCacheMaxCostBytes" : @(128 * 1024 * 1024),
+        @"PDFViewerDefaultZoom"     : @(1.0),
+    };
+    [[NSUserDefaults standardUserDefaults] registerDefaults:defaults];
+}
+
+- (BOOL)applicationShouldOpenUntitledFile:(NSApplication *)sender
+{
+    return NO;
+}
+
+/* ── Panel actions ── */
+
+- (IBAction)showAboutPanel:(id)sender
+{
+    if (_aboutPanel == nil) {
+        if (![NSBundle loadNibNamed:@"AboutPanel" owner:self]) {
+                    return;
+        }
+        [_aboutPanel setReleasedWhenClosed:NO];
+    }
+    [_aboutPanel makeKeyAndOrderFront:sender];
+}
+
+- (IBAction)showInfoPanel:(id)sender
+{
+    if (_infoPanel == nil) {
+        if (![NSBundle loadNibNamed:@"InfoPanel" owner:self]) {
+                    return;
+        }
+        [_infoPanel setReleasedWhenClosed:NO];
+    }
+    [_infoPanel makeKeyAndOrderFront:sender];
+}
+
+- (IBAction)showPreferences:(id)sender
+{
+    if (_preferencesPanel == nil) {
+        if (![NSBundle loadNibNamed:@"Preferences" owner:self]) {
+                    return;
+        }
+        [_preferencesPanel setReleasedWhenClosed:NO];
+    }
+    [_preferencesPanel makeKeyAndOrderFront:sender];
+}
+
+/* ── Zoom/Find forwarding ────────────────────────────────────────────
+ * GNUstep menus send actions to FirstResponder then up the chain.
+ * WindowController is not always in that chain when a panel has focus.
+ * PDFViewerController (app delegate) is always reachable — forward to
+ * the key window's controller. */
+
+
+- (WindowController *)_frontWindowController
+{
+    /* Find via document's windowControllers — always the correctly
+     * initialized instance that went through initForDocument:. */
+    for (NSDocument *doc in [[NSDocumentController sharedDocumentController] documents]) {
+        for (NSWindowController *wc in [doc windowControllers]) {
+            if ([wc isKindOfClass:[WindowController class]]) {
+                return (WindowController *)wc;
+            }
+        }
+    }
+    return nil;
+}
+
+- (IBAction)zoomIn:(id)sender
+{
+    WindowController *wc = [self _frontWindowController];
+    [wc zoomIn:sender];
+}
+
+- (IBAction)zoomOut:(id)sender
+{
+    WindowController *wc = [self _frontWindowController];
+    [wc zoomOut:sender];
+}
+
+- (IBAction)zoomReset:(id)sender
+{
+    WindowController *wc = [self _frontWindowController];
+    [wc zoomReset:sender];
+}
+
+- (IBAction)performFind:(id)sender
+{
+    [[self _frontWindowController] performFind:sender];
+}
+
+- (IBAction)findNext:(id)sender
+{
+    [[self _frontWindowController] findNext:sender];
+}
+
+- (IBAction)findPrevious:(id)sender
+{
+    [[self _frontWindowController] findPrevious:sender];
+}
+
+- (IBAction)showPrintPanel:(id)sender
+{
+    NSLog(@"[PDFViewerController] showPrintPanel: called");
+    PDFViewerDocument *doc = (PDFViewerDocument *)
+        [[NSDocumentController sharedDocumentController] currentDocument];
+    NSLog(@"[PDFViewerController] currentDocument = %@", doc);
+    if (doc != nil) {
+        [doc _runPrint];
+    } else {
+        NSLog(@"[PDFViewerController] showPrintPanel: no current document — panel won't open");
+    }
+}
+
+@end

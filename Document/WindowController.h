@@ -1,0 +1,73 @@
+/*
+    Project: PDFViewer
+    Copyright (C) 2026 Andres Morales
+
+    This program is free software; you can redistribute it and/or modify
+    it under the terms of the GNU General Public License as published by
+    the Free Software Foundation; either version 2 of the License, or
+    (at your option) any later version.
+*/
+#import <AppKit/AppKit.h>
+#import "../Views/PDFPageView.h"
+
+@class PDFViewerDocument;
+@class PDFDocument;
+@class PDFPageView;
+@class PDFContinuousView;
+@class ThumbnailView;
+
+typedef NS_ENUM(NSInteger, PDFViewMode) {
+    PDFViewModeSinglePage  = 0,
+    PDFViewModeContinuous  = 1,
+};
+
+@interface WindowController : NSWindowController
+                              <PDFPageViewDelegate>
+{
+@private
+    NSScrollView       *_scrollView;
+    NSView             *_pageContainer;   /* wraps _pageView for centering */
+    PDFPageView        *_pageView;
+    PDFContinuousView  *_continuousView;
+    ThumbnailView      *_thumbnailView;
+    NSTextField        *_pageField;
+    NSPopUpButton      *_zoomPopup;
+
+    PDFDocument        *_pdfDocument;     /* direct reference — avoids [self document] */
+    NSInteger   _currentPage;
+    CGFloat     _zoomFactor;
+    BOOL        _thumbnailsVisible;
+    PDFViewMode _viewMode;
+
+    NSArray    *_searchResults;
+    NSInteger   _searchIndex;
+}
+
+- (instancetype)initForDocument:(PDFViewerDocument *)document;
+- (void)reloadDocument;
+- (NSInteger)currentPageIndex;
+
+/* ── Document menu ── */
+- (IBAction)goToFirstPage:(id)sender;
+- (IBAction)goToPreviousPage:(id)sender;
+- (IBAction)goToNextPage:(id)sender;
+- (IBAction)goToLastPage:(id)sender;
+- (IBAction)goToPageFromField:(id)sender;
+- (IBAction)zoomChanged:(id)sender;
+- (IBAction)zoomIn:(id)sender;
+- (IBAction)zoomOut:(id)sender;
+- (IBAction)zoomReset:(id)sender;
+
+/* ── Edit menu ── */
+- (IBAction)performFind:(id)sender;
+- (IBAction)findNext:(id)sender;
+- (IBAction)findPrevious:(id)sender;
+- (IBAction)clearSearch:(id)sender;
+- (IBAction)copySelectedText:(id)sender;
+
+/* ── Display menu ── */
+- (IBAction)toggleThumbnails:(id)sender;
+- (IBAction)setSinglePageMode:(id)sender;
+- (IBAction)setContinuousMode:(id)sender;
+
+@end

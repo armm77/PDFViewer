@@ -1,0 +1,84 @@
+{
+    "## Comment" = "Do NOT change this file, Gorm maintains it";
+    FirstResponder = {
+	Actions = (
+	    "_cancelPrint:",
+	    "_printerChanged:",
+	    "_runPrintJob:",
+	    "cancelPrint:",
+	    "clearSearch:",
+	    "confirmPrint:",
+	    "copySelectedText:",
+	    "findNext:",
+	    "findPrevious:",
+	    "goToFirstPage:",
+	    "goToLastPage:",
+	    "goToNextPage:",
+	    "goToPageFromField:",
+	    "goToPreviousPage:",
+	    "performFind:",
+	    "printerChanged:",
+	    "runPrintPanel:",
+	    "setContinuousMode:",
+	    "setSinglePageMode:",
+	    "showAboutPanel:",
+	    "showDocumentInfo:",
+	    "showInfoPanel:",
+	    "showPreferences:",
+	    "showPrintPanel:",
+	    "toggleThumbnails:",
+	    "zoomChanged:",
+	    "zoomIn:",
+	    "zoomOut:",
+	    "zoomReset:"
+	);
+	Super = NSObject;
+    };
+    PDFViewerController = {
+	Actions = (
+	    "showAboutPanel:",
+	    "showInfoPanel:",
+	    "showPreferences:",
+	    "zoomIn:",
+	    "zoomOut:",
+	    "zoomReset:",
+	    "showPrintPanel:",
+	    "performFind:",
+	    "findNext:",
+	    "findPrevious:"
+	);
+	Outlets = (
+	    "_aboutPanel",
+	    "_infoPanel",
+	    "_preferencesPanel",
+	    "_aboutPanel",
+	    "_infoPanel",
+	    "_preferencesPanel"
+	);
+	Super = NSDocumentController;
+    };
+    WindowController = {
+	Actions = (
+	    "goToFirstPage:",
+	    "goToPreviousPage:",
+	    "goToNextPage:",
+	    "goToLastPage:",
+	    "goToPageFromField:",
+	    "zoomChanged:",
+	    "zoomIn:",
+	    "zoomOut:",
+	    "zoomReset:",
+	    "performFind:",
+	    "findNext:",
+	    "findPrevious:",
+	    "clearSearch:",
+	    "copySelectedText:",
+	    "toggleThumbnails:",
+	    "setSinglePageMode:",
+	    "setContinuousMode:"
+	);
+	Outlets = (
+	);
+	Super = NSWindowController;
+    };
+}

@@ -1,0 +1,56 @@
+{
+    "## Comment" = "Do NOT change this file, Gorm maintains it";
+    FirstResponder = {
+	Actions = (
+	    "applyPreferences:",
+	    "cacheSizeChanged:",
+	    "resetToDefaults:",
+	    "showDocumentInfo:",
+	    "showInfoPanel:",
+	    "showPreferences:",
+	    "zoomDefaultChanged:"
+	);
+	Super = NSObject;
+    };
+    PDFViewerController = {
+	Actions = (
+	    "showInfoPanel:",
+	    "showDocumentInfo:",
+	    "showPreferences:"
+	);
+	Outlets = (
+	    "_aboutPanel",
+	    "_infoPanel",
+	    "_preferencesPanel",
+	    "_aboutPanel",
+	    "_infoPanel",
+	    "_preferencesPanel"
+	);
+	Super = NSDocumentController;
+    };
+    PanelLoader = {
+	Actions = (
+	);
+	Outlets = (
+	    "_panel"
+	);
+	Super = NSObject;
+    };
+    PreferencesPanel = {
+	Actions = (
+	    "zoomDefaultChanged:",
+	    "cacheSizeChanged:",
+	    "applyPreferences:",
+	    "resetToDefaults:"
+	);
+	Outlets = (
+	    "_zoomPopup",
+	    "_cacheSlider",
+	    "_cacheSizeLabel",
+	    "_zoomPopup",
+	    "_cacheSlider",
+	    "_cacheSizeLabel"
+	);
+	Super = NSPanel;
+    };
+}

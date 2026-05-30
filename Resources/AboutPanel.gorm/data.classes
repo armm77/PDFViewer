@@ -1,0 +1,43 @@
+{
+    "## Comment" = "Do NOT change this file, Gorm maintains it";
+    AboutPanel = {
+	Actions = (
+	);
+	Outlets = (
+	);
+	Super = NSPanel;
+    };
+    FirstResponder = {
+	Actions = (
+	    "showAboutPanel:",
+	    "showDocumentInfo:",
+	    "showInfoPanel:",
+	    "showPreferences:"
+	);
+	Super = NSObject;
+    };
+    PDFViewerController = {
+	Actions = (
+	    "showAboutPanel:",
+	    "showInfoPanel:",
+	    "showPreferences:"
+	);
+	Outlets = (
+	    "_aboutPanel",
+	    "_infoPanel",
+	    "_preferencesPanel",
+	    "_aboutPanel",
+	    "_infoPanel",
+	    "_preferencesPanel"
+	);
+	Super = NSDocumentController;
+    };
+    PanelLoader = {
+	Actions = (
+	);
+	Outlets = (
+	    "_panel"
+	);
+	Super = NSObject;
+    };
+}
