@@ -4,9 +4,6 @@ on:
   push:
     branches:
       - main
-      - master
-      - review
-      - review-*
   pull_request:
 
 jobs:
