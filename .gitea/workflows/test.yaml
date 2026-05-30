@@ -1,0 +1,43 @@
+name: Test CI
+
+on:
+  push:
+    branches:
+      - main
+      - master
+
+jobs:
+  test-debian:
+    runs-on: debian-13
+    steps:
+      - name: Mostrar sistema
+        run: |
+          cat /etc/os-release
+          uname -a
+
+      - name: Instalar herramientas base
+        run: |
+          apt-get update
+          apt-get install -y gcc make clang git
+
+      - name: Probar compilador
+        run: |
+          gcc --version
+          clang --version
+
+  test-fedora:
+    runs-on: fedora-43
+    steps:
+      - name: Mostrar sistema
+        run: |
+          cat /etc/os-release
+          uname -a
+
+      - name: Instalar herramientas base
+        run: |
+          dnf install -y gcc make clang git
+
+      - name: Probar compilador
+        run: |
+          gcc --version
+          clang --version
