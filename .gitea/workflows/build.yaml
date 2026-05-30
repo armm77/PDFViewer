@@ -1,0 +1,119 @@
+name: Build PDFViewer
+
+on:
+  push:
+    branches:
+      - main
+      - master
+      - review
+      - review-*
+  pull_request:
+
+jobs:
+  build-debian-13:
+    name: Build on Debian 13
+    runs-on: debian-13
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Show system information
+        run: |
+          uname -a
+          cat /etc/os-release
+          clang --version || true
+          make --version
+
+      - name: Load GNUstep environment
+        run: |
+          if [ -f /usr/share/GNUstep/Makefiles/GNUstep.sh ]; then
+            . /usr/share/GNUstep/Makefiles/GNUstep.sh
+          elif [ -f /usr/GNUstep/System/Library/Makefiles/GNUstep.sh ]; then
+            . /usr/GNUstep/System/Library/Makefiles/GNUstep.sh
+          elif [ -f /usr/NextSpace/Library/Makefiles/GNUstep.sh ]; then
+            . /usr/NextSpace/Library/Makefiles/GNUstep.sh
+          fi
+
+          echo "GNUSTEP_MAKEFILES=$GNUSTEP_MAKEFILES"
+
+      - name: Check dependencies
+        run: |
+          pkg-config --cflags poppler-glib
+          pkg-config --libs poppler-glib
+          pkg-config --cflags cairo
+          pkg-config --libs cairo
+
+      - name: Clean
+        run: |
+          if [ -f /usr/share/GNUstep/Makefiles/GNUstep.sh ]; then
+            . /usr/share/GNUstep/Makefiles/GNUstep.sh
+          elif [ -f /usr/NextSpace/Library/Makefiles/GNUstep.sh ]; then
+            . /usr/NextSpace/Library/Makefiles/GNUstep.sh
+          fi
+
+          make clean || true
+
+      - name: Build
+        run: |
+          if [ -f /usr/share/GNUstep/Makefiles/GNUstep.sh ]; then
+            . /usr/share/GNUstep/Makefiles/GNUstep.sh
+          elif [ -f /usr/NextSpace/Library/Makefiles/GNUstep.sh ]; then
+            . /usr/NextSpace/Library/Makefiles/GNUstep.sh
+          fi
+
+          make messages=yes
+
+  build-fedora-43:
+    name: Build on Fedora 43
+    runs-on: fedora-43
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Show system information
+        run: |
+          uname -a
+          cat /etc/os-release
+          clang --version || true
+          make --version
+
+      - name: Load GNUstep environment
+        run: |
+          if [ -f /usr/share/GNUstep/Makefiles/GNUstep.sh ]; then
+            . /usr/share/GNUstep/Makefiles/GNUstep.sh
+          elif [ -f /usr/GNUstep/System/Library/Makefiles/GNUstep.sh ]; then
+            . /usr/GNUstep/System/Library/Makefiles/GNUstep.sh
+          elif [ -f /usr/NextSpace/Library/Makefiles/GNUstep.sh ]; then
+            . /usr/NextSpace/Library/Makefiles/GNUstep.sh
+          fi
+
+          echo "GNUSTEP_MAKEFILES=$GNUSTEP_MAKEFILES"
+
+      - name: Check dependencies
+        run: |
+          pkg-config --cflags poppler-glib
+          pkg-config --libs poppler-glib
+          pkg-config --cflags cairo
+          pkg-config --libs cairo
+
+      - name: Clean
+        run: |
+          if [ -f /usr/share/GNUstep/Makefiles/GNUstep.sh ]; then
+            . /usr/share/GNUstep/Makefiles/GNUstep.sh
+          elif [ -f /usr/NextSpace/Library/Makefiles/GNUstep.sh ]; then
+            . /usr/NextSpace/Library/Makefiles/GNUstep.sh
+          fi
+
+          make clean || true
+
+      - name: Build
+        run: |
+          if [ -f /usr/share/GNUstep/Makefiles/GNUstep.sh ]; then
+            . /usr/share/GNUstep/Makefiles/GNUstep.sh
+          elif [ -f /usr/NextSpace/Library/Makefiles/GNUstep.sh ]; then
+            . /usr/NextSpace/Library/Makefiles/GNUstep.sh
+          fi
+
+          make messages=yes
