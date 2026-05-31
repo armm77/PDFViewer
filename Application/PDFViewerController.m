@@ -173,38 +173,17 @@
     return nil;
 }
 
-- (IBAction)zoomIn:(id)sender
-{
-    WindowController *wc = [self _frontWindowController];
-    [wc zoomIn:sender];
-}
+- (IBAction)zoomIn:(id)sender     { [[self _frontWindowController] zoomIn:sender]; }
+- (IBAction)zoomOut:(id)sender    { [[self _frontWindowController] zoomOut:sender]; }
+- (IBAction)zoomReset:(id)sender  { [[self _frontWindowController] zoomReset:sender]; }
+- (IBAction)zoomFitWidth:(id)sender { [[self _frontWindowController] zoomFitWidth:sender]; }
+- (IBAction)zoomFitPage:(id)sender  { [[self _frontWindowController] zoomFitPage:sender]; }
+- (IBAction)goBack:(id)sender     { [[self _frontWindowController] goBack:sender]; }
+- (IBAction)goForward:(id)sender  { [[self _frontWindowController] goForward:sender]; }
 
-- (IBAction)zoomOut:(id)sender
-{
-    WindowController *wc = [self _frontWindowController];
-    [wc zoomOut:sender];
-}
-
-- (IBAction)zoomReset:(id)sender
-{
-    WindowController *wc = [self _frontWindowController];
-    [wc zoomReset:sender];
-}
-
-- (IBAction)performFind:(id)sender
-{
-    [[self _frontWindowController] performFind:sender];
-}
-
-- (IBAction)findNext:(id)sender
-{
-    [[self _frontWindowController] findNext:sender];
-}
-
-- (IBAction)findPrevious:(id)sender
-{
-    [[self _frontWindowController] findPrevious:sender];
-}
+- (IBAction)performFind:(id)sender    { [[self _frontWindowController] performFind:sender]; }
+- (IBAction)findNext:(id)sender       { [[self _frontWindowController] findNext:sender]; }
+- (IBAction)findPrevious:(id)sender   { [[self _frontWindowController] findPrevious:sender]; }
 
 - (IBAction)showPrintPanel:(id)sender
 {
@@ -212,6 +191,36 @@
     if (doc != nil) {
         [doc _runPrint];
     }
+}
+
+/**
+ * Cmd-` — cycle through document windows in order.
+ * Brings the next window to the front.
+ */
+- (IBAction)cycleWindows:(id)sender
+{
+    NSArray *docs = [self documents];
+    if ([docs count] < 2) return;
+
+    /* Find the index of the current front document */
+    NSWindow *keyWin = [NSApp keyWindow];
+    NSInteger currentIdx = -1;
+
+    for (NSInteger i = 0; i < (NSInteger)[docs count]; i++) {
+        NSDocument *doc = docs[(NSUInteger)i];
+        for (NSWindowController *wc in [doc windowControllers]) {
+            if ([wc window] == keyWin) {
+                currentIdx = i;
+                break;
+            }
+        }
+        if (currentIdx >= 0) break;
+    }
+
+    NSInteger nextIdx = (currentIdx + 1) % (NSInteger)[docs count];
+    NSDocument *nextDoc = docs[(NSUInteger)nextIdx];
+    NSWindowController *wc = [[nextDoc windowControllers] firstObject];
+    [[wc window] makeKeyAndOrderFront:sender];
 }
 
 @end

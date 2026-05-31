@@ -25,21 +25,39 @@
  */
 @interface PDFContinuousView : NSView
 
-/**
- * Lays out and renders all pages of @a document at @a zoomFactor.
- * Call again whenever the zoom changes.
- */
 - (void)loadDocument:(PDFDocument *)document zoomFactor:(CGFloat)zoom;
-
-/**
- * Scrolls the given zero-based page index into the visible area.
- */
 - (void)scrollToPageIndex:(NSInteger)index;
+- (NSInteger)currentPageIndex;
 
 /**
- * Returns the zero-based index of the page that is most visible
- * in the current scroll position.
+ * Sets search highlight overlays.
+ * @param results  Array of NSDictionary {@"page": NSNumber, @"rect": NSValue(NSRect)}
+ * @param index    Index into results of the active match (-1 = none)
  */
-- (NSInteger)currentPageIndex;
+- (void)setSearchResults:(NSArray *)results activeIndex:(NSInteger)index;
+
+/** Scrolls the active search match into the visible area. */
+- (void)scrollActiveSearchResultToVisible;
+
+/** Clears all search highlights and the current text selection. */
+- (void)clearHighlightsAndSelection;
+
+/**
+ * Returns the page index and rect (in page coordinates at current zoom)
+ * for the given point in view coordinates.
+ * Returns NSNotFound if point does not hit any page.
+ */
+- (NSInteger)pageIndexForPoint:(NSPoint)point pageRect:(NSRect *)outPageRect;
+
+/**
+ * Returns the page index of the current text selection, or -1 if none.
+ */
+- (NSInteger)selectionPageIndex;
+
+/**
+ * Returns the selection rect in page-local coordinates at the current zoom.
+ * Returns NSZeroRect if no selection is active.
+ */
+- (NSRect)selectionRectInPageCoords;
 
 @end

@@ -23,6 +23,11 @@
     IBOutlet NSTextField   *_fromField;     /* "from" page number           */
     IBOutlet NSTextField   *_toField;       /* "to"   page number           */
 
+    /* Print progress panel (built in code) */
+    NSPanel     *_printProgressPanel;
+    NSTextField *_printProgressLabel;
+    NSTask      *_printTask;
+
     /* State set before opening the panel */
     NSInteger _currentPage;
     NSInteger _pageCount;
@@ -51,6 +56,9 @@
 
 /** Called when the user changes the selected printer — wired to NSPopUpButton. */
 - (IBAction)printerChanged:(id)sender;
+
+/** Cancels an in-progress lpr job. */
+- (IBAction)cancelPrintJob:(id)sender;
 
 /** Enables/disables menu items. */
 - (BOOL)validateMenuItem:(NSMenuItem *)menuItem;

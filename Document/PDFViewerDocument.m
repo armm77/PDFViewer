@@ -16,10 +16,14 @@
 @interface PDFViewerDocument ()
 - (void)_showAndLoadWindow;
 - (NSString *)_cupsDefaultPrinter;
+- (void)_buildPrintProgressPanelWithPrinter:(NSString *)printerName
+                                  firstPage:(NSInteger)first
+                                   lastPage:(NSInteger)last;
 - (void)_sendToPrinter:(NSString *)printerName
               filePath:(NSString *)filePath
              firstPage:(NSInteger)first
               lastPage:(NSInteger)last;
+- (void)_printTaskDidTerminate:(NSNotification *)note;
 @end
 
 @implementation PDFViewerDocument
@@ -283,11 +287,66 @@
    Private helpers
    ═══════════════════════════════════════════════════════ */
 
+/** Cancels an in-progress lpr job. */
+- (IBAction)cancelPrintJob:(id)sender
+{
+    NSTask *task = _printTask;
+    _printTask = nil;    /* nil before terminate so _printTaskDidTerminate: skips the alert */
+    if (task != nil && [task isRunning]) {
+        [task terminate];
+    }
+    [_printProgressPanel orderOut:nil];
+    [NSApp stopModal];
+}
+
+- (void)_buildPrintProgressPanelWithPrinter:(NSString *)printerName
+                                  firstPage:(NSInteger)first
+                                   lastPage:(NSInteger)last
+{
+    if (_printProgressPanel != nil) return;
+
+    NSPanel *panel = [[NSPanel alloc]
+        initWithContentRect:NSMakeRect(0, 0, 320, 80)
+                  styleMask:NSTitledWindowMask
+                    backing:NSBackingStoreBuffered
+                      defer:NO];
+    [panel setTitle:@"Printing"];
+    [panel setReleasedWhenClosed:NO];
+    [panel center];
+
+    NSView *content = [panel contentView];
+
+    _printProgressLabel = [[NSTextField alloc]
+        initWithFrame:NSMakeRect(16, 44, 288, 20)];
+    [_printProgressLabel setStringValue:
+        [NSString stringWithFormat:@"Sending pages %ld–%ld to %@…",
+         (long)first, (long)last, printerName]];
+    [_printProgressLabel setEditable:NO];
+    [_printProgressLabel setBezeled:NO];
+    [_printProgressLabel setDrawsBackground:NO];
+    [content addSubview:_printProgressLabel];
+
+    NSButton *cancelBtn = [[NSButton alloc]
+        initWithFrame:NSMakeRect(220, 10, 84, 24)];
+    [cancelBtn setTitle:@"Cancel"];
+    [cancelBtn setBezelStyle:NSNeXTBezelStyle];
+    [cancelBtn setTarget:self];
+    [cancelBtn setAction:@selector(cancelPrintJob:)];
+    [cancelBtn setKeyEquivalent:@"\e"];
+    [content addSubview:cancelBtn];
+
+    _printProgressPanel = panel;
+}
+
 - (void)_sendToPrinter:(NSString *)printerName
               filePath:(NSString *)filePath
              firstPage:(NSInteger)first
               lastPage:(NSInteger)last
 {
+    [self _buildPrintProgressPanelWithPrinter:printerName
+                                    firstPage:first
+                                     lastPage:last];
+
     NSMutableArray *args = [NSMutableArray arrayWithObjects:
                             @"-P", printerName,
                             @"-#", @"1",
@@ -296,26 +355,52 @@
                             filePath,
                             nil];
 
-    NSTask *task = [[NSTask alloc] init];
-    [task setLaunchPath:@"/usr/bin/lpr"];
-    [task setArguments:args];
+    _printTask = [[NSTask alloc] init];
+    [_printTask setLaunchPath:@"/usr/bin/lpr"];
+    [_printTask setArguments:args];
 
     NSPipe *errPipe = [NSPipe pipe];
-    [task setStandardError:errPipe];
+    [_printTask setStandardError:errPipe];
 
-    [task launch];
-    [task waitUntilExit];
+    [[NSNotificationCenter defaultCenter]
+            addObserver:self
+               selector:@selector(_printTaskDidTerminate:)
+                   name:NSTaskDidTerminateNotification
+                 object:_printTask];
+
+    [_printTask launch];
+
+    /* Show progress panel as modal — returns when task finishes or is cancelled */
+    [_printProgressPanel center];
+    [_printProgressPanel makeKeyAndOrderFront:nil];
+    [NSApp runModalForWindow:_printProgressPanel];
+}
+
+- (void)_printTaskDidTerminate:(NSNotification *)note
+{
+    NSTask *task = [note object];
+
+    [[NSNotificationCenter defaultCenter] removeObserver:self
+                                                    name:NSTaskDidTerminateNotification
+                                                  object:task];
+    [_printProgressPanel orderOut:nil];
+    [NSApp stopModal];
 
     int status = [task terminationStatus];
-    if (status != 0) {
+    /* terminationReason is not available on GNUstep — check status only.
+     * A cancelled task is terminated with SIGTERM → status != 0 but we
+     * suppress the error alert by checking _printTask == nil (set in cancelPrintJob:). */
+    if (status != 0 && _printTask != nil) {
+        NSPipe   *errPipe = [task standardError];
         NSData   *errData = [[errPipe fileHandleForReading] readDataToEndOfFile];
         NSString *errMsg  = [[NSString alloc] initWithData:errData
                                                   encoding:NSUTF8StringEncoding];
         NSRunAlertPanel(@"Print Error",
-                        [NSString stringWithFormat:@"lpr failed (exit %d):\n%@",
-                         status, errMsg],
-                        @"OK", nil, nil);
+            [NSString stringWithFormat:@"lpr failed (exit %d):\n%@",
+             status, errMsg],
+            @"OK", nil, nil);
     }
+    _printTask = nil;
 }
 
 /** Queries CUPS for the system default printer name via lpstat -d.

@@ -9,8 +9,11 @@
 	    "clearSearch:",
 	    "confirmPrint:",
 	    "copySelectedText:",
+	    "cycleWindows:",
 	    "findNext:",
 	    "findPrevious:",
+	    "goBack:",
+	    "goForward:",
 	    "goToFirstPage:",
 	    "goToLastPage:",
 	    "goToNextPage:",
@@ -29,6 +32,8 @@
 	    "showPrintPanel:",
 	    "toggleThumbnails:",
 	    "zoomChanged:",
+	    "zoomFitPage:",
+	    "zoomFitWidth:",
 	    "zoomIn:",
 	    "zoomOut:",
 	    "zoomReset:"
@@ -44,16 +49,25 @@
 	    "zoomIn:",
 	    "zoomOut:",
 	    "zoomReset:",
+	    "zoomFitWidth:",
+	    "zoomFitPage:",
+	    "goBack:",
+	    "goForward:",
 	    "showPrintPanel:",
 	    "performFind:",
 	    "findNext:",
-	    "findPrevious:"
+	    "findPrevious:",
+	    "cycleWindows:"
 	);
 	Outlets = (
 	    "_aboutPanel",
+	    "_verField",
+	    "_copyrightField",
 	    "_infoPanel",
 	    "_preferencesPanel",
 	    "_aboutPanel",
+	    "_verField",
+	    "_copyrightField",
 	    "_infoPanel",
 	    "_preferencesPanel"
 	);

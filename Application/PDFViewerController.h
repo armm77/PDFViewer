@@ -62,10 +62,17 @@
 - (IBAction)zoomIn:(id)sender;
 - (IBAction)zoomOut:(id)sender;
 - (IBAction)zoomReset:(id)sender;
+- (IBAction)zoomFitWidth:(id)sender;
+- (IBAction)zoomFitPage:(id)sender;
+- (IBAction)goBack:(id)sender;
+- (IBAction)goForward:(id)sender;
 /** File menu → Print — loads PrintPanel.gorm and runs it as modal. */
 - (IBAction)showPrintPanel:(id)sender;
 - (IBAction)performFind:(id)sender;
 - (IBAction)findNext:(id)sender;
 - (IBAction)findPrevious:(id)sender;
+
+/** Window menu → Cycle Windows (Cmd-`) */
+- (IBAction)cycleWindows:(id)sender;
 
 @end

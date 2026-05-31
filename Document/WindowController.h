@@ -9,6 +9,7 @@
 */
 #import <AppKit/AppKit.h>
 #import "../Views/PDFPageView.h"
+#import "../Views/PDFViewerZoom.h"
 
 @class PDFViewerDocument;
 @class PDFDocument;
@@ -41,6 +42,13 @@ typedef NS_ENUM(NSInteger, PDFViewMode) {
 
     NSArray    *_searchResults;
     NSInteger   _searchIndex;
+
+    /* Navigation history */
+    NSMutableArray *_navHistory;   /* NSNumber(NSInteger) page indices */
+    NSInteger       _navHistoryIndex;
+
+    /* Zoom mode */
+    PDFZoomMode _zoomMode;
 }
 
 - (instancetype)initForDocument:(PDFViewerDocument *)document;
@@ -57,6 +65,12 @@ typedef NS_ENUM(NSInteger, PDFViewMode) {
 - (IBAction)zoomIn:(id)sender;
 - (IBAction)zoomOut:(id)sender;
 - (IBAction)zoomReset:(id)sender;
+- (IBAction)zoomFitWidth:(id)sender;
+- (IBAction)zoomFitPage:(id)sender;
+
+/* ── Navigation history ── */
+- (IBAction)goBack:(id)sender;
+- (IBAction)goForward:(id)sender;
 
 /* ── Edit menu ── */
 - (IBAction)performFind:(id)sender;

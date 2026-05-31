@@ -9,6 +9,9 @@
 */
 #import "FindPanel.h"
 
+@interface FindPanel () <NSTextFieldDelegate>
+@end
+
 @implementation FindPanel
 
 /* ── Singleton ── */
@@ -56,6 +59,7 @@
     _searchField = [[NSTextField alloc]
                         initWithFrame:NSMakeRect(8, 20, 220, 22)];
     [_searchField setPlaceholderString:@"Search…"];
+    [_searchField setDelegate:self];
     [_searchField setTarget:self];
     [_searchField setAction:@selector(_searchFieldAction:)];
     [content addSubview:_searchField];
@@ -115,6 +119,34 @@
 {
     [self makeFirstResponder:_searchField];
     [_searchField selectText:nil];
+}
+
+/* ── NSTextFieldDelegate — incremental search ── */
+
+- (void)controlTextDidChange:(NSNotification *)notification
+{
+    NSString *query = [_searchField stringValue];
+
+    if ([query length] == 0) {
+        /* Clear immediately when field is emptied */
+        [NSApp sendAction:@selector(clearSearch:) to:nil from:self];
+        return;
+    }
+
+    /* Debounce: cancel any pending search and schedule a new one after
+     * 300 ms so we don't search on every keystroke in long documents. */
+    [NSObject cancelPreviousPerformRequestsWithTarget:self
+                                             selector:@selector(_performIncrementalSearch)
+                                               object:nil];
+    [self performSelector:@selector(_performIncrementalSearch)
+               withObject:nil
+               afterDelay:0.3];
+}
+
+- (void)_performIncrementalSearch
+{
+    if ([[_searchField stringValue] length] == 0) return;
+    [NSApp sendAction:@selector(findNext:) to:nil from:self];
 }
 
 /* ── Private actions ── */

@@ -18,7 +18,14 @@
 
 static const CGFloat  kZoomLevels[]   = { 0.50, 0.75, 1.00, 1.25, 1.50,
                                           1.75, 2.00, 2.25, 2.50 };
-static const NSInteger kZoomLevelCount = 9;
+static const NSInteger kZoomLevelCount  = 9;
 static const NSInteger kDefaultZoomIndex = 2;  /* 100% */
+
+/* Special zoom mode tags used by the popup (values > kZoomLevelCount) */
+typedef NS_ENUM(NSInteger, PDFZoomMode) {
+    PDFZoomModeFixed      = 0,   /* one of kZoomLevels */
+    PDFZoomModeFitWidth   = 100,
+    PDFZoomModeFitPage    = 101,
+};
 
 #endif /* PDFVIEWER_ZOOM_H */

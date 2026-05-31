@@ -89,6 +89,7 @@ MakeImageButton(NSString *imageName, NSRect frame, id target, SEL action)
 @interface WindowController ()
 - (void)_buildUI;
 - (void)_goToPage:(NSInteger)index;
+- (void)_goToPagePushingHistory:(NSInteger)index;
 - (void)_renderCurrentPage;
 - (void)_updatePageLabel;
 - (void)_selectZoomPopupForFactor:(CGFloat)factor;
@@ -100,6 +101,9 @@ MakeImageButton(NSString *imageName, NSRect frame, id target, SEL action)
 - (void)showInfoPanel:(id)sender;
 - (void)_applyZoomIndex:(NSInteger)idx;
 - (NSInteger)_currentZoomIndex;
+- (CGFloat)_fitWidthZoomFactor;
+- (CGFloat)_fitPageZoomFactor;
+- (void)_applyFitZoom;
 @end
 
 @implementation WindowController
@@ -148,6 +152,9 @@ MakeImageButton(NSString *imageName, NSRect frame, id target, SEL action)
     _searchIndex       = -1;
     _viewMode          = (PDFViewMode)[[NSUserDefaults standardUserDefaults]
                              integerForKey:kViewModeKey];
+    _navHistory        = [NSMutableArray array];
+    _navHistoryIndex   = -1;
+    _zoomMode          = PDFZoomModeFixed;
 
     [win setDelegate:(id)self];
     [self setDocument:document];
@@ -266,6 +273,13 @@ MakeImageButton(NSString *imageName, NSRect frame, id target, SEL action)
         [_zoomPopup addItemWithTitle:
             [NSString stringWithFormat:@"%.0f %%", kZoomLevels[i] * 100.0]];
     }
+    /* Add separator then fit modes */
+    [[_zoomPopup menu] addItem:[NSMenuItem separatorItem]];
+    [_zoomPopup addItemWithTitle:@"Fit Width"];
+    [[_zoomPopup lastItem] setTag:PDFZoomModeFitWidth];
+    [_zoomPopup addItemWithTitle:@"Fit Page"];
+    [[_zoomPopup lastItem] setTag:PDFZoomModeFitPage];
+
     [_zoomPopup selectItemAtIndex:kDefaultZoomIndex];
     [_zoomPopup setTarget:self];
     [_zoomPopup setAction:@selector(zoomChanged:)];
@@ -428,23 +442,91 @@ MakeImageButton(NSString *imageName, NSRect frame, id target, SEL action)
 
 /* ── Actions ── */
 
-- (IBAction)goToFirstPage:(id)sender    { [self _goToPage:0]; }
-- (IBAction)goToPreviousPage:(id)sender { [self _goToPage:_currentPage - 1]; }
-- (IBAction)goToNextPage:(id)sender     { [self _goToPage:_currentPage + 1]; }
+- (IBAction)goToFirstPage:(id)sender    { [self _goToPagePushingHistory:0]; }
+- (IBAction)goToPreviousPage:(id)sender { [self _goToPagePushingHistory:_currentPage - 1]; }
+- (IBAction)goToNextPage:(id)sender     { [self _goToPagePushingHistory:_currentPage + 1]; }
 - (IBAction)goToLastPage:(id)sender
 {
-    [self _goToPage:[_pdfDocument pageCount] - 1];
+    [self _goToPagePushingHistory:[_pdfDocument pageCount] - 1];
 }
 
 - (IBAction)goToPageFromField:(id)sender
 {
-    [self _goToPage:[_pageField integerValue] - 1];
+    [self _goToPagePushingHistory:[_pageField integerValue] - 1];
+}
+
+/* ── Navigation history ── */
+
+- (IBAction)goBack:(id)sender
+{
+    if (_navHistoryIndex <= 0) return;
+    _navHistoryIndex--;
+    NSInteger page = [_navHistory[_navHistoryIndex] integerValue];
+    [self _goToPage:page];
+}
+
+- (IBAction)goForward:(id)sender
+{
+    if (_navHistoryIndex >= (NSInteger)[_navHistory count] - 1) return;
+    _navHistoryIndex++;
+    NSInteger page = [_navHistory[_navHistoryIndex] integerValue];
+    [self _goToPage:page];
+}
+
+/**
+ * Navigates to a page and records it in the history stack.
+ * Truncates any forward history when navigating to a new position.
+ */
+- (void)_goToPagePushingHistory:(NSInteger)index
+{
+    PDFDocument *doc = _pdfDocument;
+    if (doc == nil) return;
+
+    NSInteger clamped = MAX(0, MIN(index, [doc pageCount] - 1));
+    if (clamped == _currentPage) return;
+
+    /* Truncate forward history */
+    if (_navHistoryIndex < (NSInteger)[_navHistory count] - 1) {
+        [_navHistory removeObjectsInRange:
+            NSMakeRange((NSUInteger)(_navHistoryIndex + 1),
+                        [_navHistory count] - (NSUInteger)(_navHistoryIndex + 1))];
+    }
+
+    /* Push current page before leaving */
+    if (_navHistory.count == 0 ||
+        [_navHistory.lastObject integerValue] != _currentPage) {
+        [_navHistory addObject:@(_currentPage)];
+    }
+
+    [_navHistory addObject:@(clamped)];
+    _navHistoryIndex = (NSInteger)[_navHistory count] - 1;
+
+    /* Cap history at 100 entries */
+    while ([_navHistory count] > 100) {
+        [_navHistory removeObjectAtIndex:0];
+        _navHistoryIndex--;
+    }
+
+    [self _goToPage:clamped];
 }
 
 - (IBAction)zoomChanged:(id)sender
 {
+    NSMenuItem *item = (NSMenuItem *)[_zoomPopup selectedItem];
+    NSInteger   tag  = [item tag];
+
+    if (tag == PDFZoomModeFitWidth) {
+        [self zoomFitWidth:sender];
+        return;
+    }
+    if (tag == PDFZoomModeFitPage) {
+        [self zoomFitPage:sender];
+        return;
+    }
+
     NSInteger idx = [_zoomPopup indexOfSelectedItem];
     if (idx >= 0 && idx < kZoomLevelCount) {
+        _zoomMode   = PDFZoomModeFixed;
         _zoomFactor = kZoomLevels[idx];
         [[PDFPageCache sharedCache] invalidateAll];
 
@@ -458,10 +540,95 @@ MakeImageButton(NSString *imageName, NSRect frame, id target, SEL action)
     }
 }
 
+- (IBAction)zoomFitWidth:(id)sender
+{
+    _zoomMode   = PDFZoomModeFitWidth;
+    _zoomFactor = [self _fitWidthZoomFactor];
+    [[PDFPageCache sharedCache] invalidateAll];
+
+    /* Select "Fit Width" in popup */
+    for (NSInteger i = 0; i < (NSInteger)[[_zoomPopup itemArray] count]; i++) {
+        if ([[_zoomPopup itemAtIndex:i] tag] == PDFZoomModeFitWidth) {
+            [_zoomPopup selectItemAtIndex:i];
+            break;
+        }
+    }
+
+    if (_viewMode == PDFViewModeContinuous) {
+        [_continuousView loadDocument:_pdfDocument zoomFactor:_zoomFactor];
+        [_continuousView scrollToPageIndex:_currentPage];
+    } else {
+        [self _renderCurrentPage];
+    }
+}
+
+- (IBAction)zoomFitPage:(id)sender
+{
+    _zoomMode   = PDFZoomModeFitPage;
+    _zoomFactor = [self _fitPageZoomFactor];
+    [[PDFPageCache sharedCache] invalidateAll];
+
+    for (NSInteger i = 0; i < (NSInteger)[[_zoomPopup itemArray] count]; i++) {
+        if ([[_zoomPopup itemAtIndex:i] tag] == PDFZoomModeFitPage) {
+            [_zoomPopup selectItemAtIndex:i];
+            break;
+        }
+    }
+
+    if (_viewMode == PDFViewModeContinuous) {
+        [_continuousView loadDocument:_pdfDocument zoomFactor:_zoomFactor];
+        [_continuousView scrollToPageIndex:_currentPage];
+    } else {
+        [self _renderCurrentPage];
+    }
+}
+
+- (CGFloat)_fitWidthZoomFactor
+{
+    if (_pdfDocument == nil) return 1.0;
+    NSSize   pageSize  = [_pdfDocument pageSizeAtIndex:_currentPage];
+    CGFloat  clipWidth = [[_scrollView contentView] bounds].size.width;
+    if (pageSize.width <= 0.0 || clipWidth <= 0.0) return 1.0;
+    return clipWidth / pageSize.width;
+}
+
+- (CGFloat)_fitPageZoomFactor
+{
+    if (_pdfDocument == nil) return 1.0;
+    NSSize  pageSize = [_pdfDocument pageSizeAtIndex:_currentPage];
+    NSSize  clipSize = [[_scrollView contentView] bounds].size;
+    if (pageSize.width <= 0.0 || pageSize.height <= 0.0) return 1.0;
+
+    CGFloat scaleW = clipSize.width  / pageSize.width;
+    CGFloat scaleH = clipSize.height / pageSize.height;
+    return MIN(scaleW, scaleH);
+}
+
+- (void)_applyFitZoom
+{
+    if (_zoomMode == PDFZoomModeFixed) return;
+
+    CGFloat newFactor = (_zoomMode == PDFZoomModeFitWidth)
+                        ? [self _fitWidthZoomFactor]
+                        : [self _fitPageZoomFactor];
+
+    if (fabs(newFactor - _zoomFactor) < 0.001) return;
+
+    _zoomFactor = newFactor;
+    [[PDFPageCache sharedCache] invalidateAll];
+
+    if (_viewMode == PDFViewModeContinuous) {
+        [_continuousView loadDocument:_pdfDocument zoomFactor:_zoomFactor];
+    } else {
+        [self _renderCurrentPage];
+    }
+}
+
 - (void)_applyZoomIndex:(NSInteger)idx
 {
     if (idx < 0 || idx >= kZoomLevelCount) return;
 
+    _zoomMode   = PDFZoomModeFixed;
     _zoomFactor = kZoomLevels[idx];
     [_zoomPopup selectItemAtIndex:idx];
 
@@ -524,6 +691,7 @@ MakeImageButton(NSString *imageName, NSRect frame, id target, SEL action)
     NSString *query = [[FindPanel sharedPanel] searchString];
     if ([query length] == 0) return;
 
+    /* If query changed since last search, start fresh */
     if (_searchResults == nil) {
         [self _runSearchForQuery:query];
         return;
@@ -532,7 +700,6 @@ MakeImageButton(NSString *imageName, NSRect frame, id target, SEL action)
     NSInteger count = (NSInteger)[_searchResults count];
     if (count == 0) return;
 
-    /* Wrap-around */
     _searchIndex = (_searchIndex + 1) % count;
     [self _applySearchResults];
 }
@@ -550,7 +717,6 @@ MakeImageButton(NSString *imageName, NSRect frame, id target, SEL action)
     NSInteger count = (NSInteger)[_searchResults count];
     if (count == 0) return;
 
-    /* Wrap-around */
     _searchIndex = (_searchIndex <= 0) ? count - 1 : _searchIndex - 1;
     [self _applySearchResults];
 }
@@ -560,6 +726,7 @@ MakeImageButton(NSString *imageName, NSRect frame, id target, SEL action)
     _searchResults = nil;
     _searchIndex = -1;
     [_pageView clearHighlightsAndSelection];
+    [_continuousView clearHighlightsAndSelection];
     [[FindPanel sharedPanel] setStatusText:@""];
 }
 
@@ -567,26 +734,42 @@ MakeImageButton(NSString *imageName, NSRect frame, id target, SEL action)
 
 - (IBAction)copySelectedText:(id)sender
 {
-    /* This action is sent by PDFPageView via NSApp sendAction:to:from: */
-}
+    NSString *text = nil;
 
-/* PDFPageView calls this when the user finishes a drag-selection. */
-- (void)pageView:(id)pageView didSelectRect:(NSRect)rect
-{
-    PDFDocument *doc  = _pdfDocument;
-    PDFPage     *page = [doc pageAtIndex:_currentPage];
-    if (page == nil) {
+    if (_viewMode == PDFViewModeSinglePage) {
+        /* Selection rect comes from PDFPageView — handled via delegate below */
         return;
     }
 
-    NSString *text = [page textInRect:rect zoomFactor:_zoomFactor];
-    if ([text length] == 0) {
-        return;
-    }
+    /* Continuous mode: read selection from PDFContinuousView */
+    NSInteger selPage = [_continuousView selectionPageIndex];
+    if (selPage < 0) return;
+
+    NSRect selRect = [_continuousView selectionRectInPageCoords];
+    if (NSIsEmptyRect(selRect)) return;
+
+    PDFPage *page = [_pdfDocument pageAtIndex:selPage];
+    if (page == nil) return;
+
+    text = [page textInRect:selRect zoomFactor:_zoomFactor];
+    if ([text length] == 0) return;
 
     NSPasteboard *pb = [NSPasteboard generalPasteboard];
-    [pb declareTypes:[NSArray arrayWithObject:NSStringPboardType]
-               owner:nil];
+    [pb declareTypes:[NSArray arrayWithObject:NSStringPboardType] owner:nil];
+    [pb setString:text forType:NSStringPboardType];
+}
+
+/* PDFPageView calls this when the user finishes a drag-selection (Single Page). */
+- (void)pageView:(id)pageView didSelectRect:(NSRect)rect
+{
+    PDFPage *page = [_pdfDocument pageAtIndex:_currentPage];
+    if (page == nil) return;
+
+    NSString *text = [page textInRect:rect zoomFactor:_zoomFactor];
+    if ([text length] == 0) return;
+
+    NSPasteboard *pb = [NSPasteboard generalPasteboard];
+    [pb declareTypes:[NSArray arrayWithObject:NSStringPboardType] owner:nil];
     [pb setString:text forType:NSStringPboardType];
 }
 
@@ -688,6 +871,24 @@ MakeImageButton(NSString *imageName, NSRect frame, id target, SEL action)
     if (action == @selector(goToNextPage:) ||
         action == @selector(goToLastPage:)) {
         return (doc != nil && _currentPage < [doc pageCount] - 1);
+    }
+
+    if (action == @selector(goBack:)) {
+        return (_navHistoryIndex > 0);
+    }
+
+    if (action == @selector(goForward:)) {
+        return (_navHistoryIndex < (NSInteger)[_navHistory count] - 1);
+    }
+
+    if (action == @selector(zoomFitWidth:)) {
+        [menuItem setState:(_zoomMode == PDFZoomModeFitWidth) ? NSOnState : NSOffState];
+        return (doc != nil);
+    }
+
+    if (action == @selector(zoomFitPage:)) {
+        [menuItem setState:(_zoomMode == PDFZoomModeFitPage) ? NSOnState : NSOffState];
+        return (doc != nil);
     }
 
     if (action == @selector(findNext:) ||
@@ -792,25 +993,24 @@ MakeImageButton(NSString *imageName, NSRect frame, id target, SEL action)
          (long)(_searchIndex + 1), (long)total]];
 
     if (_viewMode == PDFViewModeSinglePage) {
-        /* Navigate to the target page — _goToPage: calls _renderCurrentPage
-         * which now preserves highlights. Set highlights AFTER render. */
         if (targetPage != _currentPage) {
-            [self _goToPage:targetPage];
+            [self _goToPagePushingHistory:targetPage];
         }
-        /* Apply highlights — page is now rendered */
         [_pageView setHighlights:pageRects activeIndex:activeInPage];
         [_pageView scrollActiveHighlightToVisible];
 
     } else {
-        /* Continuous mode — scroll to page, highlights not yet implemented */
+        /* Continuous mode — navigate and draw highlight overlays */
         if (targetPage != _currentPage) {
             _currentPage = targetPage;
-            [_continuousView scrollToPageIndex:targetPage];
             [self _updatePageLabel];
             if (_thumbnailsVisible) {
                 [_thumbnailView selectPageAtIndex:targetPage];
             }
         }
+        [_continuousView setSearchResults:_searchResults
+                              activeIndex:_searchIndex];
+        [_continuousView scrollActiveSearchResultToVisible];
     }
 }
 
@@ -828,6 +1028,8 @@ MakeImageButton(NSString *imageName, NSRect frame, id target, SEL action)
     if (_viewMode == PDFViewModeSinglePage) {
         [self _centerPageView];
     }
+    /* Recalculate if in a fit mode */
+    [self _applyFitZoom];
 }
 
 - (void)windowDidBecomeKey:(NSNotification *)notification
