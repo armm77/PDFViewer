@@ -27,8 +27,6 @@ PDFViewer_OBJC_FILES = \
     Document/WindowController.m \
     Views/PDFPageView.m \
     Views/PDFContinuousView.m \
-    Views/PDFPrintView.m \
-    Views/PDFPrintAccessoryView.m \
     Views/ThumbnailView.m \
     Panels/InfoPanel.m \
     Panels/FontsInfoPanel.m \

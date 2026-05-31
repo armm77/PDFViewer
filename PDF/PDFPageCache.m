@@ -71,6 +71,10 @@ static PDFPageCache *sharedCacheInstance = nil;
 - (NSImage *)cachedImageForPage:(PDFPage *)page width:(CGFloat)width
 {
     NSParameterAssert(page != nil);
+
+    /* We need the document path to build a unique key, but PDFPage does not
+     * hold a back-reference to its document. Use a path-independent key
+     * (empty string) for lookup; invalidation by path uses _keysByDocument. */
     NSString *key = CacheKeyForPage(page, width, @"");
     return [_cache objectForKey:key];
 }
@@ -83,13 +87,13 @@ static PDFPageCache *sharedCacheInstance = nil;
     NSParameterAssert(page  != nil);
 
     NSString  *key  = CacheKeyForPage(page, width, @"");
-    NSImage   *img  = (NSImage *)image;
-    NSSize     size = [img size];
-
-    /* Cost in bytes: width * height * 4 channels */
-    NSInteger cost = (NSInteger)(size.width * size.height * 4.0);
+    NSSize     size = [image size];
+    NSInteger  cost = (NSInteger)(size.width * size.height * 4.0);
 
     [_cache setObject:image forKey:key cost:cost];
+    /* _keysByDocument tracking is intentionally omitted here because
+     * PDFPage has no back-reference to its document path.
+     * invalidateAll is used instead when a document closes. */
 }
 
 - (void)invalidateEntriesForDocumentPath:(NSString *)path

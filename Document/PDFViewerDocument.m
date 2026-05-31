@@ -15,6 +15,7 @@
 
 @interface PDFViewerDocument ()
 - (void)_showAndLoadWindow;
+- (NSString *)_cupsDefaultPrinter;
 - (void)_sendToPrinter:(NSString *)printerName
               filePath:(NSString *)filePath
              firstPage:(NSInteger)first
@@ -28,11 +29,6 @@
 /* ═══════════════════════════════════════════════════════
    NSDocument overrides
    ═══════════════════════════════════════════════════════ */
-
-- (Class)windowControllerClass
-{
-    return [WindowController class];
-}
 
 - (void)makeWindowControllers
 {
@@ -155,22 +151,12 @@
  */
 - (void)_runPrint
 {
-    NSLog(@"[PDFViewerDocument] _runPrint called");
-
-    if (_pdfDocument == nil) {
-        NSLog(@"[PDFViewerDocument] _runPrint: _pdfDocument is nil — aborting");
-        return;
-    }
+    if (_pdfDocument == nil) return;
 
     NSString  *filePath  = [_pdfDocument filePath];
     NSInteger  pageCount = [_pdfDocument pageCount];
-    NSLog(@"[PDFViewerDocument] _runPrint: filePath=%@ pageCount=%ld",
-          filePath, (long)pageCount);
 
-    if (filePath == nil || pageCount == 0) {
-        NSLog(@"[PDFViewerDocument] _runPrint: invalid filePath or pageCount — aborting");
-        return;
-    }
+    if (filePath == nil || pageCount == 0) return;
 
     /* Current page from the active window controller */
     NSInteger currentPage = 0;
@@ -180,7 +166,6 @@
             break;
         }
     }
-    NSLog(@"[PDFViewerDocument] _runPrint: currentPage=%ld", (long)currentPage);
 
     /* Save state for radioChanged: */
     _currentPage = currentPage;
@@ -188,38 +173,28 @@
 
     /* Load nib once; outlets are connected automatically */
     if (_printPanel == nil) {
-        NSLog(@"[PDFViewerDocument] _runPrint: loading PrintPanel.gorm");
-        BOOL loaded = [NSBundle loadNibNamed:@"PrintPanel" owner:self];
-        NSLog(@"[PDFViewerDocument] _runPrint: loadNibNamed result=%d _printPanel=%@",
-              loaded, _printPanel);
-    } else {
-        NSLog(@"[PDFViewerDocument] _runPrint: PrintPanel already loaded");
+        [NSBundle loadNibNamed:@"PrintPanel" owner:self];
     }
 
     if (_printPanel == nil) {
-        NSLog(@"[PDFViewerDocument] _runPrint: _printPanel still nil — aborting");
+        NSLog(@"[PDFViewerDocument] _runPrint: PrintPanel.gorm failed to load");
         return;
     }
 
-    /* ── Populate radio matrix ── */
-    /* tag 0 = All pages, tag 1 = Current page, tag 2 = Range */
+    /* ── Populate radio matrix (tag 0=All, 1=Current, 2=Range) ── */
     [_radioMatrix selectCellWithTag:0];
     [_fromField setEnabled:NO];
     [_toField   setEnabled:NO];
 
-    /* Pre-populate "Current page" cell title */
     NSButtonCell *currentCell = [_radioMatrix cellWithTag:1];
     [currentCell setTitle:[NSString stringWithFormat:@"Current page (%ld)",
                            (long)(currentPage + 1)]];
-
-    /* Pre-populate range fields */
     [_fromField setIntegerValue:currentPage + 1];
     [_toField   setIntegerValue:pageCount];
 
     /* ── Populate printer popup ── */
     [_printerPopup removeAllItems];
     NSArray *printers = [NSPrinter printerNames];
-    NSLog(@"[PDFViewerDocument] _runPrint: printers=%@", printers);
     if ([printers count] == 0) {
         NSRunAlertPanel(@"No Printers",
                         @"No printers are configured in CUPS.",
@@ -230,48 +205,21 @@
         [_printerPopup addItemWithTitle:name];
     }
 
-    /* Read the system default printer via lpstat -d — NSPrintInfo does not
-       reflect the CUPS default correctly on GNUstep. */
-    NSString *defaultPrinter = nil;
-    {
-        NSTask   *task = [[NSTask alloc] init];
-        NSPipe   *pipe = [NSPipe pipe];
-        [task setLaunchPath:@"/usr/bin/lpstat"];
-        [task setArguments:@[@"-d"]];
-        [task setStandardOutput:pipe];
-        [task setStandardError:[NSPipe pipe]];
-        [task launch];
-        [task waitUntilExit];
-
-        NSData   *data = [[pipe fileHandleForReading] readDataToEndOfFile];
-        NSString *out  = [[NSString alloc] initWithData:data
-                                               encoding:NSUTF8StringEncoding];
-        /* Output: "system default destination: HP-m1536dnf\n" */
-        NSRange colon = [out rangeOfString:@": "];
-        if (colon.location != NSNotFound) {
-            defaultPrinter = [[out substringFromIndex:NSMaxRange(colon)]
-                              stringByTrimmingCharactersInSet:
-                              [NSCharacterSet whitespaceAndNewlineCharacterSet]];
-        }
-    }
-    NSLog(@"[PDFViewerDocument] _runPrint: lpstat default printer=%@", defaultPrinter);
-
-    if (defaultPrinter && [defaultPrinter length] > 0 &&
+    /* Read default printer via lpstat -d — NSPrintInfo does not reflect
+       the CUPS default correctly on GNUstep. */
+    NSString *defaultPrinter = [self _cupsDefaultPrinter];
+    if (defaultPrinter.length > 0 &&
         [_printerPopup indexOfItemWithTitle:defaultPrinter] >= 0) {
         [_printerPopup selectItemWithTitle:defaultPrinter];
     } else {
         [_printerPopup selectItemAtIndex:0];
     }
-    NSLog(@"[PDFViewerDocument] _runPrint: selected printer=%@",
-          [_printerPopup titleOfSelectedItem]);
 
     /* ── Run modal ── */
-    NSLog(@"[PDFViewerDocument] _runPrint: running modal");
     [_printPanel center];
     [_printPanel makeKeyAndOrderFront:nil];
     NSInteger result = [NSApp runModalForWindow:_printPanel];
     [_printPanel orderOut:nil];
-    NSLog(@"[PDFViewerDocument] _runPrint: modal ended result=%ld", (long)result);
 
     if (result != 1) return;   /* cancelled */
 
@@ -306,9 +254,6 @@
 - (IBAction)radioChanged:(id)sender
 {
     NSInteger tag = [[_radioMatrix selectedCell] tag];
-    NSLog(@"[PDFViewerDocument] radioChanged: tag=%ld _radioMatrix=%@ _fromField=%@ _toField=%@",
-          (long)tag, _radioMatrix, _fromField, _toField);
-
     BOOL rangeSelected = (tag == 2);
     [_fromField setEnabled:rangeSelected];
     [_toField   setEnabled:rangeSelected];
@@ -374,6 +319,31 @@
                          status, errMsg],
                         @"OK", nil, nil);
     }
+}
+
+/** Queries CUPS for the system default printer name via lpstat -d.
+ *  Returns nil when no default is set or lpstat is unavailable. */
+- (NSString *)_cupsDefaultPrinter
+{
+    NSTask *task = [[NSTask alloc] init];
+    NSPipe *pipe = [NSPipe pipe];
+    [task setLaunchPath:@"/usr/bin/lpstat"];
+    [task setArguments:@[@"-d"]];
+    [task setStandardOutput:pipe];
+    [task setStandardError:[NSPipe pipe]];
+    [task launch];
+    [task waitUntilExit];
+
+    NSData   *data = [[pipe fileHandleForReading] readDataToEndOfFile];
+    NSString *out  = [[NSString alloc] initWithData:data
+                                           encoding:NSUTF8StringEncoding];
+    /* Expected output: "system default destination: <name>\n" */
+    NSRange colon = [out rangeOfString:@": "];
+    if (colon.location == NSNotFound) return nil;
+
+    return [[out substringFromIndex:NSMaxRange(colon)]
+            stringByTrimmingCharactersInSet:
+            [NSCharacterSet whitespaceAndNewlineCharacterSet]];
 }
 
 - (void)dealloc

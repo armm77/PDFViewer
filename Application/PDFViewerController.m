@@ -10,13 +10,6 @@
 #import "PDFViewerController.h"
 #import "../Document/WindowController.h"
 #import "../Document/PDFViewerDocument.h"
-
-@interface PDFViewerController ()
-{
-    __weak WindowController *_activeWindowController;
-}
-@end
-#import "../Document/PDFViewerDocument.h"
 #import "../Panels/AboutPanel.h"
 #import "../Panels/InfoPanel.h"
 #import "../Panels/FontsInfoPanel.h"
@@ -148,8 +141,27 @@
 
 - (WindowController *)_frontWindowController
 {
-    /* Find via document's windowControllers — always the correctly
-     * initialized instance that went through initForDocument:. */
+    /* Prefer the key window's document controller first — this is the
+     * document the user is actively interacting with.
+     * Fall back to iterating all documents only when no key window exists
+     * (e.g. a floating panel has focus). */
+    NSWindow *keyWin = [NSApp keyWindow];
+    if (keyWin != nil) {
+        id wc = [keyWin windowController];
+        if ([wc isKindOfClass:[WindowController class]]) {
+            return (WindowController *)wc;
+        }
+    }
+
+    /* Fallback: walk main window, then ordered windows */
+    NSWindow *mainWin = [NSApp mainWindow];
+    if (mainWin != nil && mainWin != keyWin) {
+        id wc = [mainWin windowController];
+        if ([wc isKindOfClass:[WindowController class]]) {
+            return (WindowController *)wc;
+        }
+    }
+
     for (NSDocument *doc in [[NSDocumentController sharedDocumentController] documents]) {
         for (NSWindowController *wc in [doc windowControllers]) {
             if ([wc isKindOfClass:[WindowController class]]) {
@@ -195,14 +207,10 @@
 
 - (IBAction)showPrintPanel:(id)sender
 {
-    NSLog(@"[PDFViewerController] showPrintPanel: called");
     PDFViewerDocument *doc = (PDFViewerDocument *)
         [[NSDocumentController sharedDocumentController] currentDocument];
-    NSLog(@"[PDFViewerController] currentDocument = %@", doc);
     if (doc != nil) {
         [doc _runPrint];
-    } else {
-        NSLog(@"[PDFViewerController] showPrintPanel: no current document — panel won't open");
     }
 }
 

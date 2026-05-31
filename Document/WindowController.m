@@ -98,7 +98,6 @@ MakeImageButton(NSString *imageName, NSRect frame, id target, SEL action)
 - (void)windowDidResize:(NSNotification *)notification;
 - (void)_centerPageView;
 - (void)showInfoPanel:(id)sender;
-- (void)_goToPage:(NSInteger)index;
 - (void)_applyZoomIndex:(NSInteger)idx;
 - (NSInteger)_currentZoomIndex;
 @end
@@ -400,11 +399,6 @@ MakeImageButton(NSString *imageName, NSRect frame, id target, SEL action)
     PDFViewerController *controller =
         (PDFViewerController *)[NSDocumentController sharedDocumentController];
     [controller showInfoPanel:sender];
-}
-
-- (void)showWindow:(id)sender
-{
-    [super showWindow:sender];
 }
 
 - (void)reloadDocument
