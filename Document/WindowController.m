@@ -188,14 +188,14 @@ MakeImageButton(NSString *imageName, NSRect frame, id target, SEL action)
     [navbar setAutoresizingMask:NSViewWidthSizable | NSViewMinYMargin];
 
     /* Fixed control dimensions */
-    static const CGFloat kBtnW   = 26.0;
+    static const CGFloat kBtnW   = 28.0;
     static const CGFloat kBtnH   = 24.0;
     static const CGFloat kGap    =  4.0;
     static const CGFloat kFieldW = 40.0;   /* page number field */
     static const CGFloat kFieldH = 24.0;
-    static const CGFloat kTextH  = 17.0;   /* labels and "of" */
+    static const CGFloat kTextH  = 20.0;   /* labels and "of" */
     static const CGFloat kPopupW = 70.0;
-    static const CGFloat kPopupH = 24.0;
+    static const CGFloat kPopupH = 22.0;
 
     /* Vertical centre of the navbar */
     CGFloat midY = kNavbarHeight / 2.0;
@@ -203,13 +203,13 @@ MakeImageButton(NSString *imageName, NSRect frame, id target, SEL action)
 
     /* Calculate total width for centering */
     CGFloat totalW = kBtnW*4 + kGap*3    /* 4 nav buttons */
-                   + 8.0                 /* gap after buttons */
-                   + kFieldW + 4.0       /* page field */
+                   + 8.0                  /* gap after buttons */
+                   + kFieldW + 4.0        /* page field */
                    + 20.0 + 4.0          /* "of" label */
                    + 36.0 + 12.0         /* total label */
                    + 40.0 + 4.0          /* "Zoom:" label */
-                   + kPopupW + 6.0       /* zoom popup */
-                   + 24.0 + 4.0          /* infoPanel button + gap */
+                   + kPopupW + 6.0        /* zoom popup */
+                   + 28.0 + 4.0          /* infoPanel button + gap */
                    + kBtnW + kGap        /* singlePage button */
                    + kBtnW + kGap        /* continuous button */
                    + kBtnW;              /* find button */
