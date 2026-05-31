@@ -9,10 +9,18 @@
     };
     FirstResponder = {
 	Actions = (
+	    "findNext:",
+	    "findPrevious:",
+	    "performFind:",
 	    "showAboutPanel:",
 	    "showDocumentInfo:",
+	    "showFontsInfoPanel:",
 	    "showInfoPanel:",
-	    "showPreferences:"
+	    "showPreferences:",
+	    "showPrintPanel:",
+	    "zoomIn:",
+	    "zoomOut:",
+	    "zoomReset:"
 	);
 	Super = NSObject;
     };
@@ -20,13 +28,25 @@
 	Actions = (
 	    "showAboutPanel:",
 	    "showInfoPanel:",
-	    "showPreferences:"
+	    "showFontsInfoPanel:",
+	    "showPreferences:",
+	    "zoomIn:",
+	    "zoomOut:",
+	    "zoomReset:",
+	    "showPrintPanel:",
+	    "performFind:",
+	    "findNext:",
+	    "findPrevious:"
 	);
 	Outlets = (
 	    "_aboutPanel",
+	    "_verField",
+	    "_copyrightField",
 	    "_infoPanel",
 	    "_preferencesPanel",
 	    "_aboutPanel",
+	    "_verField",
+	    "_copyrightField",
 	    "_infoPanel",
 	    "_preferencesPanel"
 	);

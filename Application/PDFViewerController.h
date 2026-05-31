@@ -34,6 +34,8 @@
 {
 @private
     IBOutlet AboutPanel       *_aboutPanel;
+    IBOutlet NSTextField      *_verField;
+    IBOutlet NSTextField      *_copyrightField;
     IBOutlet InfoPanel        *_infoPanel;
     IBOutlet NSPanel          *_preferencesPanel;
 }

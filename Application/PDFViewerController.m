@@ -89,9 +89,19 @@
 - (IBAction)showAboutPanel:(id)sender
 {
     if (_aboutPanel == nil) {
-        if (![NSBundle loadNibNamed:@"AboutPanel" owner:self]) {
-                    return;
+        NSString *plist = [[NSBundle mainBundle]
+                              pathForResource:@"PDFViewer-Info" ofType:@"plist"];
+        NSDictionary *info = [NSDictionary dictionaryWithContentsOfFile:plist];
+        if (!info) {
+            NSLog(@"PDFViewerController: could not load PDFViewer-Info.plist.");
+            info = @{};
         }
+        if (![NSBundle loadNibNamed:@"AboutPanel" owner:self]) {
+            return;
+        }
+        NSString *release = info[@"ApplicationRelease"] ?: @"—";
+        [_verField       setStringValue:[NSString stringWithFormat:@"Release %@", release]];
+        [_copyrightField setStringValue:info[@"Copyright"] ?: @""];
         [_aboutPanel setReleasedWhenClosed:NO];
     }
     [_aboutPanel makeKeyAndOrderFront:sender];

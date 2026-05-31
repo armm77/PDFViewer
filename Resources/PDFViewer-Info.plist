@@ -16,7 +16,10 @@
   <string>PDF viewer for the NEXTSPACE desktop</string>
 
   <key>ApplicationRelease</key>
-  <string>0.1.0</string>
+  <string>0.6.3</string>
+ 
+  <key>Copyright</key>
+  <string>Copyright © 2026 Andres Morales, NEXTSPACE Inc.</string>
 
   <key>NSPrincipalClass</key>
   <string>NSApplication</string>
