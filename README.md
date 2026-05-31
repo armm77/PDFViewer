@@ -1,52 +1,56 @@
 # PDFViewer
 
-Visor de documentos PDF para [NEXTSPACE](https://github.com/trunkmaster/nextspace), construido sobre GNUstep y Poppler.
+A PDF document viewer for [NEXTSPACE](https://github.com/trunkmaster/nextspace), built on GNUstep and Poppler.
+
+> 🌐 [Versión en español](README.es.md)
 
 ---
 
-## Características
+## Features
 
-- Apertura y visualización de documentos PDF multipágina
-- Dos modos de visualización:
-  - **Single Page** — una página centrada con scroll horizontal y vertical
-  - **Continuous** — todas las páginas en scroll continuo vertical
-- Navegación por botones, campo de página y teclado
-- Zoom con niveles predefinidos (25 % – 400 %)
-- Panel lateral de miniaturas (thumbnails)
-- Búsqueda de texto con resaltado y navegación entre resultados (panel Find)
-- Panel de información del documento (metadatos PDF)
-- Panel de fuentes del documento (Fonts Info)
-- Panel de impresión propio con selección de impresora y rango de páginas
-- Interfaz con estilo NEXTSPACE/NeXT (`NSNeXTBezelStyle`)
+- Open and display multi-page PDF documents
+- Two display modes:
+  - **Single Page** — one centered page with horizontal and vertical scrolling
+  - **Continuous** — all pages in a continuous vertical scroll
+- Navigation via toolbar buttons, page number field, and keyboard shortcuts
+- Zoom with predefined levels (25% – 400%)
+- Collapsible thumbnail sidebar
+- Full-text search with result highlighting and next/previous navigation (Find panel)
+- Document metadata panel (Info panel)
+- Document fonts panel (Fonts Info panel)
+- Custom print panel with printer selection and page range
+- NEXTSPACE/NeXT visual style (`NSNeXTBezelStyle` throughout)
 
 ---
 
-## Requisitos
+## Requirements
 
-| Dependencia | Versión mínima |
+| Dependency | Minimum version |
 |---|---|
 | GNUstep-base | 1.28 |
 | GNUstep-gui | 0.29 |
 | Poppler GLib | 0.86 |
 | GLib | 2.0 |
-| clang | cualquier versión con soporte C99 |
+| clang | any version with C99 support |
 
 ---
 
-## Compilación
+## Building
+
+Source the GNUstep environment, then build:
 
 ```bash
 . /Developer/Makefiles/GNUstep.sh
 make
 ```
 
-Para limpiar:
+Clean:
 
 ```bash
 make clean
 ```
 
-Para instalar en el entorno GNUstep:
+Install into the GNUstep environment:
 
 ```bash
 make install
@@ -54,82 +58,101 @@ make install
 
 ---
 
-## Estructura del proyecto
+## Project structure
 
 ```
 PDFViewer/
 ├── Application/
-│   ├── PDFViewerController.h/m   — NSDocumentController; acciones de menú globales
+│   ├── PDFViewerController.h/m   — NSDocumentController; global menu actions
 ├── Document/
-│   ├── PDFViewerDocument.h/m     — NSDocument; carga PDF, panel de impresión
-│   ├── WindowController.h/m      — NSWindowController; barra de navegación, vistas
+│   ├── PDFViewerDocument.h/m     — NSDocument; PDF loading, print panel
+│   ├── WindowController.h/m      — NSWindowController; toolbar, view management
 ├── PDF/
-│   ├── PDFDocument.h/m           — wrapper sobre PopplerDocument
-│   ├── PDFPage.h/m               — wrapper sobre PopplerPage; renderizado y búsqueda
-│   ├── PDFPageCache.h/m          — caché LRU de imágenes renderizadas
+│   ├── PDFDocument.h/m           — PopplerDocument wrapper; metadata, font info
+│   ├── PDFPage.h/m               — PopplerPage wrapper; rendering and text search
+│   ├── PDFPageCache.h/m          — LRU cache for rendered page images
 ├── Views/
-│   ├── PDFPageView.h/m           — vista de una página (Single Page mode)
-│   ├── PDFContinuousView.h/m     — vista de páginas continuas
-│   ├── ThumbnailView.h/m         — panel lateral de miniaturas
-│   ├── PDFViewerZoom.h           — constantes de nivel de zoom
-│   ├── PDFPrintAccessoryView.h/m — vista accesoria del panel de impresión
-│   ├── PDFPrintView.h/m          — vista para renderizado de impresión
+│   ├── PDFPageView.h/m           — single-page view with selection support
+│   ├── PDFContinuousView.h/m     — continuous-scroll multi-page view
+│   ├── ThumbnailView.h/m         — sidebar thumbnail strip
+│   ├── PDFViewerZoom.h           — zoom level constants
+│   ├── PDFPrintAccessoryView.h/m — accessory view for the print panel
+│   ├── PDFPrintView.h/m          — view used during printing
 ├── Panels/
-│   ├── FindPanel.h/m             — panel flotante de búsqueda de texto
-│   ├── InfoPanel.h/m             — panel de metadatos del documento
-│   ├── FontsInfoPanel.h/m        — panel de fuentes utilizadas en el documento
-│   ├── AboutPanel.h/m            — panel Acerca de
-│   ├── PreferencesPanel.h/m      — panel de preferencias
+│   ├── FindPanel.h/m             — floating text-search panel
+│   ├── InfoPanel.h/m             — document metadata panel (loaded from .gorm)
+│   ├── FontsInfoPanel.h/m        — document fonts panel (built in code)
+│   ├── AboutPanel.h/m            — About panel
+│   ├── PreferencesPanel.h/m      — Preferences panel
 ├── Resources/
-│   ├── PDFViewer.gorm            — menú principal y ventana principal
-│   ├── InfoPanel.gorm            — panel de información del documento
-│   ├── PrintPanel.gorm           — panel de impresión
-│   ├── *.tiff                    — iconos de la barra de herramientas
+│   ├── PDFViewer.gorm            — main menu and application window
+│   ├── InfoPanel.gorm            — document info panel
+│   ├── PrintPanel.gorm           — custom print panel
+│   ├── *.tiff                    — toolbar icons
 ├── GNUmakefile
+├── GNUmakefile.preamble
 └── main.m
 ```
 
 ---
 
-## Panel de impresión
+## Toolbar
 
-El panel de impresión es propio de la aplicación (no usa el panel estándar de GNUstep). Se carga desde `Resources/PrintPanel.gorm`.
+The toolbar is built entirely in code inside `WindowController._buildUI`. Controls left to right:
 
-**Conexiones GORM requeridas** (File's Owner = `PDFViewerDocument`):
+```
+[◀◀] [◀] [▶] [▶▶]   [page] of [total]   Zoom: [popup]   [ℹ] [□] [≡] [🔍]
+```
 
-| Outlet / Action | Control |
-|---|---|
-| `_printPanel` | NSPanel |
-| `_printerPopup` | NSPopUpButton |
-| `_radioMatrix` | NSMatrix (radio buttons) |
-| `_fromField` | NSTextField "from" |
-| `_toField` | NSTextField "to" |
-| `confirmPrint:` | Botón Print |
-| `cancelPrint:` | Botón Cancel |
-| `radioChanged:` | NSMatrix |
-| `printerChanged:` | NSPopUpButton |
-
-Tags del NSMatrix: 0 = All pages · 1 = Current page · 2 = Pages from.
-
----
-
-## Barra de herramientas
-
-La barra se construye por código en `WindowController._buildUI`. Controles de izquierda a derecha:
-
-`[◀◀] [◀] [▶] [▶▶]  [página] of [total]  Zoom: [popup]  [ℹ] [□] [≡] [🔍]`
-
-| Botón | Icono | Acción |
+| Button | Icon | Action |
 |---|---|---|
-| First / Prev / Next / Last | FirstPage.tiff … | Navegación |
-| Info | infoPanel.tiff | `showInfoPanel:` |
+| First / Prev / Next / Last | FirstPage.tiff … | Page navigation |
+| Document Info | infoPanel.tiff | `showInfoPanel:` |
 | Single Page | siglePage.tiff | `setSinglePageMode:` |
 | Continuous | continuousPage.tiff | `setContinuousMode:` |
 | Find | searchText.tiff | `performFind:` |
 
 ---
 
-## Licencia
+## Print panel
 
-GNU General Public License v2 o posterior.  
+The application uses its own print panel instead of the standard GNUstep panel. It is loaded from `Resources/PrintPanel.gorm`.
+
+**Required GORM connections** (File's Owner = `PDFViewerDocument`):
+
+| Outlet / Action | Control |
+|---|---|
+| `_printPanel` | NSPanel |
+| `_printerPopup` | NSPopUpButton |
+| `_radioMatrix` | NSMatrix (3 radio buttons) |
+| `_fromField` | NSTextField — "from" page |
+| `_toField` | NSTextField — "to" page |
+| `confirmPrint:` | Print button |
+| `cancelPrint:` | Cancel button |
+| `radioChanged:` | NSMatrix |
+| `printerChanged:` | NSPopUpButton |
+
+NSMatrix tags: `0` = All pages · `1` = Current page · `2` = Pages from.
+
+The default printer is resolved at runtime via `lpstat -d` rather than `NSPrintInfo`, because GNUstep does not correctly reflect the CUPS default.
+
+---
+
+## Fonts Info panel
+
+`FontsInfoPanel` is built entirely in code (no `.gorm` needed) and uses the Poppler GLib font scanning API:
+
+```objc
+PopplerFontInfo  *fi   = poppler_font_info_new(doc);
+PopplerFontsIter *iter = NULL;
+poppler_font_info_scan(fi, n_pages, &iter);
+```
+
+The panel displays three columns — **Font**, **FontType**, and **Used** — and refreshes automatically when the active document changes.
+
+---
+
+## License
+
+GNU General Public License v2 or later.  
 Copyright © 2026 Andres Morales.
