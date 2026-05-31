@@ -156,7 +156,7 @@ MakeImageButton(NSString *imageName, NSRect frame, id target, SEL action)
     /* Apply saved zoom preference */
     CGFloat savedZoom =
         [[NSUserDefaults standardUserDefaults]
-             floatForKey:@"PDFViewerDefaultZoom"];
+             floatForKey:PDFViewerDefaultZoomKey];
     if (savedZoom > 0.0) {
         _zoomFactor = savedZoom;
         [self _selectZoomPopupForFactor:_zoomFactor];

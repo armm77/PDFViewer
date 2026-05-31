@@ -15,6 +15,8 @@
 static const NSInteger kCacheSliderMin =   32;
 static const NSInteger kCacheSliderMax = 1024;
 
+static const NSInteger  kCacheDefaultMB      = 128;
+
 @implementation PreferencesPanel
 
 - (void)awakeFromNib
@@ -30,7 +32,7 @@ static const NSInteger kCacheSliderMax = 1024;
 
 - (IBAction)zoomDefaultChanged:(id)sender
 {
-    /* Preview only — saved on OK. */
+    /* Preview only — saved on Apply. */
 }
 
 - (IBAction)cacheSizeChanged:(id)sender
@@ -45,14 +47,13 @@ static const NSInteger kCacheSliderMax = 1024;
     NSUserDefaults *defaults = [NSUserDefaults standardUserDefaults];
 
     NSInteger zoomIdx = [_zoomPopup indexOfSelectedItem];
-    if (zoomIdx >= 0 && zoomIdx < 9) {
-        [defaults setFloat:(float)kZoomLevels[zoomIdx]
-                    forKey:@"PDFViewerDefaultZoom"];
+    if (zoomIdx >= 0 && zoomIdx < kZoomLevelCount) {
+        [defaults setFloat:(float)kZoomLevels[zoomIdx] forKey:PDFViewerDefaultZoomKey];
     }
 
     NSInteger mb    = (NSInteger)[_cacheSlider intValue];
     NSInteger bytes = mb * 1024 * 1024;
-    [defaults setInteger:bytes forKey:@"PDFPageCacheMaxCostBytes"];
+    [defaults setInteger:bytes forKey:PDFPageCacheMaxCostDefaultsKey];
     [defaults synchronize];
     [[PDFPageCache sharedCache] reloadCostLimitFromDefaults];
 
@@ -62,9 +63,8 @@ static const NSInteger kCacheSliderMax = 1024;
 - (IBAction)resetToDefaults:(id)sender
 {
     NSUserDefaults *defaults = [NSUserDefaults standardUserDefaults];
-    [defaults setFloat:1.0 forKey:@"PDFViewerDefaultZoom"];
-    [defaults setInteger:128 * 1024 * 1024
-                  forKey:@"PDFPageCacheMaxCostBytes"];
+    [defaults setFloat:1.0 forKey:PDFViewerDefaultZoomKey];
+    [defaults setInteger:kCacheDefaultMB * 1024 * 1024 forKey:PDFPageCacheMaxCostDefaultsKey];
     [defaults synchronize];
     [[PDFPageCache sharedCache] reloadCostLimitFromDefaults];
     [self _loadCurrentValues];
@@ -75,20 +75,20 @@ static const NSInteger kCacheSliderMax = 1024;
 - (void)_loadCurrentValues
 {
     if (_zoomPopup == nil || _cacheSlider == nil) {
-            return;
+        return;
     }
 
     NSUserDefaults *defaults = [NSUserDefaults standardUserDefaults];
 
     [_zoomPopup removeAllItems];
-    for (NSInteger i = 0; i < 9; i++) {
+    for (NSInteger i = 0; i < kZoomLevelCount; i++) {
         [_zoomPopup addItemWithTitle:
             [NSString stringWithFormat:@"%.0f %%",
              kZoomLevels[i] * 100.0]];
     }
 
-    CGFloat savedZoom = [defaults floatForKey:@"PDFViewerDefaultZoom"];
-    for (NSInteger i = 0; i < 9; i++) {
+    CGFloat savedZoom = [defaults floatForKey:PDFViewerDefaultZoomKey];
+    for (NSInteger i = 0; i < kZoomLevelCount; i++) {
         if (fabs(kZoomLevels[i] - savedZoom) < 0.001) {
             [_zoomPopup selectItemAtIndex:i];
             break;
@@ -98,9 +98,8 @@ static const NSInteger kCacheSliderMax = 1024;
     [_cacheSlider setMinValue:(double)kCacheSliderMin];
     [_cacheSlider setMaxValue:(double)kCacheSliderMax];
 
-    NSInteger savedBytes =
-        [defaults integerForKey:@"PDFPageCacheMaxCostBytes"];
-    NSInteger savedMB = savedBytes / (1024 * 1024);
+    NSInteger savedBytes = [defaults integerForKey:PDFPageCacheMaxCostDefaultsKey];
+    NSInteger savedMB    = savedBytes / (1024 * 1024);
     if (savedMB < kCacheSliderMin) savedMB = kCacheSliderMin;
     if (savedMB > kCacheSliderMax) savedMB = kCacheSliderMax;
 

@@ -303,9 +303,6 @@
     NSPipe *errPipe = [NSPipe pipe];
     [task setStandardError:errPipe];
 
-    NSLog(@"[PDFViewerDocument] lpr -P %@ pages %ld-%ld %@",
-          printerName, (long)first, (long)last, filePath);
-
     [task launch];
     [task waitUntilExit];
 

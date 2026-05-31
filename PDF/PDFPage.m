@@ -34,9 +34,6 @@
         return nil;
     }
 
-    if (page == NULL) {
-        return nil;
-    }
     _popplerPage = (void *)g_object_ref(page);
     _index       = index;
 

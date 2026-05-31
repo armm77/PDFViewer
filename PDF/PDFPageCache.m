@@ -21,32 +21,37 @@ static const NSInteger kPDFPageCacheAbsoluteMaxCostBytes = 1024 * 1024 * 1024;
 
 /** NSUserDefaults key for the user-configured limit. */
 NSString * const PDFPageCacheMaxCostDefaultsKey = @"PDFPageCacheMaxCostBytes";
+NSString * const PDFViewerDefaultZoomKey        = @"PDFViewerDefaultZoom";
 
 /* ── Cache key helper ────────────────────────────────────────────── */
 
 /**
  * Returns a string key that uniquely identifies a rendered image.
- * Format: "<documentPath>|<pageIndex>|<width>"
+ * Format: "<pageIndex>|<width>"
+ *
+ * Note: PDFPage holds no back-reference to its document, so the key
+ * does not include a document path. Per-document invalidation falls
+ * back to invalidateAll via invalidateEntriesForDocumentPath:.
  */
 static inline NSString *
-CacheKeyForPage(PDFPage *page, CGFloat width, NSString *documentPath)
+CacheKeyForPage(PDFPage *page, CGFloat width)
 {
-    return [NSString stringWithFormat:@"%@|%ld|%.0f",
-            documentPath, (long)[page index], width];
+    return [NSString stringWithFormat:@"%ld|%.0f",
+            (long)[page index], width];
 }
 
 /* ── Implementation ──────────────────────────────────────────────── */
-
-static PDFPageCache *sharedCacheInstance = nil;
 
 @implementation PDFPageCache
 
 + (instancetype)sharedCache
 {
-    if (sharedCacheInstance == nil) {
-        sharedCacheInstance = [[PDFPageCache alloc] init];
-        }
-    return sharedCacheInstance;
+    static PDFPageCache      *instance;
+    static dispatch_once_t    onceToken;
+    dispatch_once(&onceToken, ^{
+        instance = [[PDFPageCache alloc] init];
+    });
+    return instance;
 }
 
 - (instancetype)init
@@ -56,26 +61,21 @@ static PDFPageCache *sharedCacheInstance = nil;
         return nil;
     }
 
-    _cache           = [[NSCache alloc] init];
-    _keysByDocument  = [[NSMutableDictionary alloc] init];
+    _cache = [[NSCache alloc] init];
     [_cache setName:@"PDFPageCache"];
     [self reloadCostLimitFromDefaults];
 
     return self;
 }
 
-/* dealloc not needed — ARC releases _cache and _keysByDocument automatically. */
+/* dealloc not needed — ARC releases _cache automatically. */
 
 /* ── Public API ── */
 
 - (NSImage *)cachedImageForPage:(PDFPage *)page width:(CGFloat)width
 {
     NSParameterAssert(page != nil);
-
-    /* We need the document path to build a unique key, but PDFPage does not
-     * hold a back-reference to its document. Use a path-independent key
-     * (empty string) for lookup; invalidation by path uses _keysByDocument. */
-    NSString *key = CacheKeyForPage(page, width, @"");
+    NSString *key = CacheKeyForPage(page, width);
     return [_cache objectForKey:key];
 }
 
@@ -86,31 +86,26 @@ static PDFPageCache *sharedCacheInstance = nil;
     NSParameterAssert(image != nil);
     NSParameterAssert(page  != nil);
 
-    NSString  *key  = CacheKeyForPage(page, width, @"");
+    NSString  *key  = CacheKeyForPage(page, width);
     NSSize     size = [image size];
     NSInteger  cost = (NSInteger)(size.width * size.height * 4.0);
 
     [_cache setObject:image forKey:key cost:cost];
-    /* _keysByDocument tracking is intentionally omitted here because
-     * PDFPage has no back-reference to its document path.
-     * invalidateAll is used instead when a document closes. */
 }
 
+/** Removes all cached entries for a given document path.
+ *  PDFPage has no back-reference to its document, so keys are not
+ *  tracked per-path. This invalidates the entire cache, which is safe
+ *  because documents are always opened one at a time in this app. */
 - (void)invalidateEntriesForDocumentPath:(NSString *)path
 {
     NSParameterAssert(path != nil);
-
-    NSArray *keys = [_keysByDocument objectForKey:path];
-    for (NSString *key in keys) {
-        [_cache removeObjectForKey:key];
-    }
-    [_keysByDocument removeObjectForKey:path];
+    [_cache removeAllObjects];
 }
 
 - (void)invalidateAll
 {
     [_cache removeAllObjects];
-    [_keysByDocument removeAllObjects];
 }
 
 - (void)reloadCostLimitFromDefaults

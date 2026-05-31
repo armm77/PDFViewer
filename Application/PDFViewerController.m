@@ -10,6 +10,7 @@
 #import "PDFViewerController.h"
 #import "../Document/WindowController.h"
 #import "../Document/PDFViewerDocument.h"
+#import "../PDF/PDFPageCache.h"
 #import "../Panels/AboutPanel.h"
 #import "../Panels/InfoPanel.h"
 #import "../Panels/FontsInfoPanel.h"
@@ -66,8 +67,8 @@
     }
 
     NSDictionary *defaults = @{
-        @"PDFPageCacheMaxCostBytes" : @(128 * 1024 * 1024),
-        @"PDFViewerDefaultZoom"     : @(1.0),
+        PDFPageCacheMaxCostDefaultsKey : @(128 * 1024 * 1024),
+        PDFViewerDefaultZoomKey        : @(1.0),
     };
     [[NSUserDefaults standardUserDefaults] registerDefaults:defaults];
 }
@@ -104,7 +105,7 @@
 {
     if (_infoPanel == nil) {
         if (![NSBundle loadNibNamed:@"InfoPanel" owner:self]) {
-                    return;
+            return;
         }
         [_infoPanel setReleasedWhenClosed:NO];
     }
@@ -125,7 +126,7 @@
 {
     if (_preferencesPanel == nil) {
         if (![NSBundle loadNibNamed:@"Preferences" owner:self]) {
-                    return;
+            return;
         }
         [_preferencesPanel setReleasedWhenClosed:NO];
     }
@@ -207,8 +208,7 @@
 
 - (IBAction)showPrintPanel:(id)sender
 {
-    PDFViewerDocument *doc = (PDFViewerDocument *)
-        [[NSDocumentController sharedDocumentController] currentDocument];
+    PDFViewerDocument *doc = (PDFViewerDocument *)[[self _frontWindowController] document];
     if (doc != nil) {
         [doc _runPrint];
     }

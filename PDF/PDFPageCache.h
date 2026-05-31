@@ -23,11 +23,16 @@
  *
  * All methods must be called from the main thread.
  */
+/** NSUserDefaults key for the user-configured cache size limit (NSInteger, bytes). */
+extern NSString * const PDFPageCacheMaxCostDefaultsKey;
+
+/** NSUserDefaults key for the user-configured default zoom level (CGFloat). */
+extern NSString * const PDFViewerDefaultZoomKey;
+
 @interface PDFPageCache : NSObject
 {
 @private
-    NSCache              *_cache;
-    NSMutableDictionary  *_keysByDocument;  /* path → NSMutableArray of keys */
+    NSCache *_cache;
 }
 
 /**

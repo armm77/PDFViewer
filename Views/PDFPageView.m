@@ -8,7 +8,7 @@
     (at your option) any later version.
 */
 #import "PDFPageView.h"
-#import "../Document/WindowController.h"
+#import "../Application/PDFViewerController.h"
 
 /* ── CenteredClipView ─────────────────────────────────────────────────
  * Keeps the document view centred when smaller than the visible area.
