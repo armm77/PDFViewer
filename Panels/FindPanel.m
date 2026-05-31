@@ -64,7 +64,7 @@
     _prevButton = [[NSButton alloc]
                        initWithFrame:NSMakeRect(235, 20, 28, 22)];
     [_prevButton setTitle:@"◀"];
-    [_prevButton setBezelStyle:NSRoundedBezelStyle];
+    [_prevButton setBezelStyle:NSNeXTBezelStyle];
     [_prevButton setTarget:self];
     [_prevButton setAction:@selector(_prevMatch:)];
     [content addSubview:_prevButton];
@@ -73,7 +73,7 @@
     _nextButton = [[NSButton alloc]
                        initWithFrame:NSMakeRect(266, 20, 28, 22)];
     [_nextButton setTitle:@"▶"];
-    [_nextButton setBezelStyle:NSRoundedBezelStyle];
+    [_nextButton setBezelStyle:NSNeXTBezelStyle];
     [_nextButton setTarget:self];
     [_nextButton setAction:@selector(_nextMatch:)];
     [content addSubview:_nextButton];
@@ -82,7 +82,7 @@
     _closeButton = [[NSButton alloc]
                         initWithFrame:NSMakeRect(300, 20, 52, 22)];
     [_closeButton setTitle:@"Done"];
-    [_closeButton setBezelStyle:NSRoundedBezelStyle];
+    [_closeButton setBezelStyle:NSNeXTBezelStyle];
     [_closeButton setTarget:self];
     [_closeButton setAction:@selector(_closePanel:)];
     [content addSubview:_closeButton];

@@ -1,0 +1,86 @@
+{
+    "## Comment" = "Do NOT change this file, Gorm maintains it";
+    FirstResponder = {
+	Actions = (
+	    "cancelPrivilegeRequest:",
+	    "clearAuditLog:",
+	    "clearRememberedPrivilegeMode:",
+	    "continuePrivilegeRequest:",
+	    "findNext:",
+	    "findPrevious:",
+	    "openAuditLog:",
+	    "performFind:",
+	    "revealAuditLog:",
+	    "showAboutPanel:",
+	    "showAuditLog:",
+	    "showDiagnostics:",
+	    "showFontsInfoPanel:",
+	    "showInfoPanel:",
+	    "showPreferences:",
+	    "showPrintPanel:",
+	    "showPrintersWindow:",
+	    "showSecurityReadiness:",
+	    "showSecuritySession:",
+	    "showSecuritySetup:",
+	    "showSecurityStatus:",
+	    "stabilizePrintersMenuItem:",
+	    "zoomIn:",
+	    "zoomOut:",
+	    "zoomReset:"
+	);
+	Super = NSObject;
+    };
+    PDFViewerController = {
+	Actions = (
+	    "showAboutPanel:",
+	    "showInfoPanel:",
+	    "showFontsInfoPanel:",
+	    "showPreferences:",
+	    "zoomIn:",
+	    "zoomOut:",
+	    "zoomReset:",
+	    "showPrintPanel:",
+	    "performFind:",
+	    "findNext:",
+	    "findPrevious:"
+	);
+	Outlets = (
+	    "_aboutPanel",
+	    "_infoPanel",
+	    "_preferencesPanel",
+	    "_aboutPanel",
+	    "_infoPanel",
+	    "_preferencesPanel"
+	);
+	Super = NSDocumentController;
+    };
+    PrivilegeController = {
+	Actions = (
+	    "cancelPrivilegeRequest:",
+	    "continuePrivilegeRequest:"
+	);
+	Outlets = (
+	    privilegeWindow,
+	    titleTextField,
+	    messageTextField,
+	    operationTextField,
+	    targetTextField,
+	    commandTextField,
+	    methodPopUpButton,
+	    rememberForSessionButton,
+	    cancelButton,
+	    continueButton,
+	    privilegeWindow,
+	    titleTextField,
+	    messageTextField,
+	    operationTextField,
+	    targetTextField,
+	    commandTextField,
+	    methodPopUpButton,
+	    rememberForSessionButton,
+	    cancelButton,
+	    continueButton
+	);
+	Super = NSObject;
+    };
+}

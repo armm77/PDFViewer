@@ -23,6 +23,7 @@
 	    "setSinglePageMode:",
 	    "showAboutPanel:",
 	    "showDocumentInfo:",
+	    "showFontsInfoPanel:",
 	    "showInfoPanel:",
 	    "showPreferences:",
 	    "showPrintPanel:",
@@ -38,6 +39,7 @@
 	Actions = (
 	    "showAboutPanel:",
 	    "showInfoPanel:",
+	    "showFontsInfoPanel:",
 	    "showPreferences:",
 	    "zoomIn:",
 	    "zoomOut:",

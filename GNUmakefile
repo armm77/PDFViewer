@@ -31,6 +31,7 @@ PDFViewer_OBJC_FILES = \
     Views/PDFPrintAccessoryView.m \
     Views/ThumbnailView.m \
     Panels/InfoPanel.m \
+    Panels/FontsInfoPanel.m \
     Panels/AboutPanel.m \
     Panels/FindPanel.m \
     Panels/PreferencesPanel.m \
@@ -54,6 +55,9 @@ PDFViewer_RESOURCE_FILES = \
     Resources/NextPage.tiff \
     Resources/PreviousPage.tiff \
     Resources/infoPanel.tiff \
+    Resources/siglePage.tiff \
+    Resources/continuousPage.tiff \
+    Resources/searchText.tiff \
     Resources/PDFViewer.App.tiff
 
 # ── gnustep-make rules ─────────────────────────────────────────────────────────

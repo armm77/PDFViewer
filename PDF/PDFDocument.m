@@ -11,6 +11,7 @@
 #import "PDFPage.h"
 
 #include <poppler/glib/poppler.h>
+#include <poppler/glib/poppler-document.h>
 
 /* Private initialiser from PDFPage so we can instantiate pages here. */
 @interface PDFPage (Private)
@@ -222,6 +223,69 @@ NSStringFromGCharTransfer(gchar *str)
                             poppler_document_get_creation_date_time(doc));
     _modificationDate = NSDateFromGDateTime(
                             poppler_document_get_modification_date_time(doc));
+}
+
+/* ── Font information ── */
+
+static NSString *
+FontTypeString(PopplerFontType type)
+{
+    switch (type) {
+        case POPPLER_FONT_TYPE_TYPE1:        return @"Type 1";
+        case POPPLER_FONT_TYPE_TYPE1C:       return @"Type 1C";
+        case POPPLER_FONT_TYPE_TYPE1COT:     return @"Type 1C (OT)";
+        case POPPLER_FONT_TYPE_TYPE3:        return @"Type 3";
+        case POPPLER_FONT_TYPE_TRUETYPE:     return @"TrueType";
+        case POPPLER_FONT_TYPE_TRUETYPEOT:   return @"TrueType (OT)";
+        case POPPLER_FONT_TYPE_CID_TYPE0:    return @"CID Type 0";
+        case POPPLER_FONT_TYPE_CID_TYPE0C:   return @"CID Type 0C";
+        case POPPLER_FONT_TYPE_CID_TYPE0COT: return @"CID Type 0C (OT)";
+        case POPPLER_FONT_TYPE_CID_TYPE2:    return @"CID Type 2";
+        case POPPLER_FONT_TYPE_CID_TYPE2OT:  return @"CID Type 2 (OT)";
+        default:                             return @"Unknown";
+    }
+}
+
+- (NSArray *)fontInfos
+{
+    PopplerDocument *doc    = (PopplerDocument *)_popplerDoc;
+    NSMutableArray  *result = [NSMutableArray array];
+
+    /* PopplerFontInfo owns the scan state; scan all pages at once. */
+    PopplerFontInfo  *fontInfo = poppler_font_info_new(doc);
+    PopplerFontsIter *iter     = NULL;
+
+    if (fontInfo == NULL) {
+        return result;
+    }
+
+    if (!poppler_font_info_scan(fontInfo, (int)_pageCount, &iter) ||
+        iter == NULL) {
+        g_object_unref(fontInfo);
+        return result;
+    }
+
+    do {
+        const char     *name = poppler_fonts_iter_get_name(iter);
+        const char     *sub  = poppler_fonts_iter_get_substitute_name(iter);
+        PopplerFontType ft   = poppler_fonts_iter_get_font_type(iter);
+
+        NSString *fontName = (name != NULL && strlen(name) > 0)
+            ? [NSString stringWithUTF8String:name] : @"—";
+        NSString *usedName = (sub  != NULL && strlen(sub)  > 0)
+            ? [NSString stringWithUTF8String:sub]  : fontName;
+        NSString *typeName = FontTypeString(ft);
+
+        [result addObject:@{
+            @"font" : fontName,
+            @"type" : typeName,
+            @"used" : usedName,
+        }];
+    } while (poppler_fonts_iter_next(iter));
+
+    poppler_fonts_iter_free(iter);
+    g_object_unref(fontInfo);
+    return [result copy];
 }
 
 @end

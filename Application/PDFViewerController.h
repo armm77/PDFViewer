@@ -11,6 +11,7 @@
 
 @class AboutPanel;
 @class InfoPanel;
+@class FontsInfoPanel;
 @class PreferencesPanel;
 
 /**
@@ -50,6 +51,7 @@
 
 /** Info menu → Info Panel… — shows frontmost document metadata. */
 - (IBAction)showInfoPanel:(id)sender;
+- (IBAction)showFontsInfoPanel:(id)sender;
 
 /** PDFViewer menu → Preferences… */
 - (IBAction)showPreferences:(id)sender;

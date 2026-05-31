@@ -19,6 +19,7 @@
 #import "../Document/PDFViewerDocument.h"
 #import "../Panels/AboutPanel.h"
 #import "../Panels/InfoPanel.h"
+#import "../Panels/FontsInfoPanel.h"
 
 @implementation PDFViewerController
 
@@ -105,6 +106,16 @@
         [_infoPanel setReleasedWhenClosed:NO];
     }
     [_infoPanel makeKeyAndOrderFront:sender];
+}
+
+- (IBAction)showFontsInfoPanel:(id)sender
+{
+    FontsInfoPanel *panel = [FontsInfoPanel sharedPanel];
+    [panel refresh];
+    if (![panel isVisible]) {
+        [panel center];
+    }
+    [panel makeKeyAndOrderFront:sender];
 }
 
 - (IBAction)showPreferences:(id)sender

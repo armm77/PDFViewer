@@ -85,4 +85,12 @@
  */
 - (PDFPage *)pageAtIndex:(NSInteger)index;
 
+/**
+ * Returns an array of NSDictionary with keys:
+ *   @"font"     — font name as embedded in the PDF (NSString)
+ *   @"type"     — font type string, e.g. "Type 1", "TrueType" (NSString)
+ *   @"used"     — substitution font name reported by Poppler (NSString)
+ */
+- (NSArray *)fontInfos;
+
 @end
