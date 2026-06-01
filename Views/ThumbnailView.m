@@ -206,6 +206,7 @@ objectValueForTableColumn:(NSTableColumn *)col
     [_scrollView setAutoresizingMask:NSViewWidthSizable | NSViewHeightSizable];
     [_scrollView setHasVerticalScroller:YES];
     [_scrollView setHasHorizontalScroller:NO];
+    [_scrollView setAutohidesScrollers:YES];
     [_scrollView setDrawsBackground:YES];
     [_scrollView setBackgroundColor:[NSColor controlBackgroundColor]];
 

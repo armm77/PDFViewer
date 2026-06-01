@@ -26,13 +26,17 @@ typedef NS_ENUM(NSInteger, PDFViewMode) {
                               <PDFPageViewDelegate>
 {
 @private
-    NSScrollView       *_scrollView;
-    NSView             *_pageContainer;   /* wraps _pageView for centering */
-    PDFPageView        *_pageView;
-    PDFContinuousView  *_continuousView;
-    ThumbnailView      *_thumbnailView;
-    NSTextField        *_pageField;
-    NSPopUpButton      *_zoomPopup;
+    IBOutlet NSBox             *_navbar;
+    IBOutlet NSBox             *_documentContainer;
+    IBOutlet NSBox             *_thumbnailContainer;
+    NSScrollView               *_scrollView;
+    NSView                     *_pageContainer;
+    PDFPageView                *_pageView;
+    PDFContinuousView          *_continuousView;
+    ThumbnailView              *_thumbnailView;
+    IBOutlet NSTextField       *_pageField;
+    IBOutlet NSPopUpButton     *_zoomPopup;
+    IBOutlet NSButton          *_totalLabel;   /* "of N" — NSButton in GORM */
 
     PDFDocument        *_pdfDocument;     /* direct reference — avoids [self document] */
     NSInteger   _currentPage;
@@ -80,6 +84,7 @@ typedef NS_ENUM(NSInteger, PDFViewMode) {
 - (IBAction)copySelectedText:(id)sender;
 
 /* ── Display menu ── */
+- (IBAction)showInfoPanel:(id)sender;
 - (IBAction)toggleThumbnails:(id)sender;
 - (IBAction)setSinglePageMode:(id)sender;
 - (IBAction)setContinuousMode:(id)sender;

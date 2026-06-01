@@ -25,6 +25,18 @@ FrontmostPDFDocument(void)
                 return (PDFViewerDocument *)doc;
         }
     }
+
+    /* Fallback: shared document controller (GORM migration robustness) */
+    NSDocumentController *dc = [NSDocumentController sharedDocumentController];
+    id current = [dc currentDocument];
+    if ([current isKindOfClass:[PDFViewerDocument class]]) {
+        return (PDFViewerDocument *)current;
+    }
+    for (id doc in [dc documents]) {
+        if ([doc isKindOfClass:[PDFViewerDocument class]]) {
+            return (PDFViewerDocument *)doc;
+        }
+    }
     return nil;
 }
 

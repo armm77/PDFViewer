@@ -84,16 +84,31 @@
 	    "zoomIn:",
 	    "zoomOut:",
 	    "zoomReset:",
+	    "zoomFitWidth:",
+	    "zoomFitPage:",
+	    "goBack:",
+	    "goForward:",
 	    "performFind:",
 	    "findNext:",
 	    "findPrevious:",
 	    "clearSearch:",
 	    "copySelectedText:",
+	    "showInfoPanel:",
 	    "toggleThumbnails:",
 	    "setSinglePageMode:",
 	    "setContinuousMode:"
 	);
 	Outlets = (
+	    "_scrollView",
+	    "_thumbnailScrollView",
+	    "_pageField",
+	    "_zoomPopup",
+	    "_totalLabel",
+	    "_scrollView",
+	    "_thumbnailScrollView",
+	    "_pageField",
+	    "_zoomPopup",
+	    "_totalLabel"
 	);
 	Super = NSWindowController;
     };

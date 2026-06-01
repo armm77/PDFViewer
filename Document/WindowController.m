@@ -41,53 +41,15 @@ static NSString *const kViewModeKey = @"PDFViewerViewMode";
 
 /* ── Constants ─────────────────────────────────────────────────── */
 
-static const CGFloat kSidebarWidth    = 120.0;
-static const CGFloat kNavbarHeight    =  36.0;
-static const CGFloat kSeparatorHeight =   1.0;
-
-static NSRect
-InitialWindowFrame(void)
-{
-    NSRect screen = [[NSScreen mainScreen] visibleFrame];
-    CGFloat h = floor(screen.size.height * 0.80);
-    CGFloat w = floor(h * 0.75);
-    CGFloat x = floor(screen.origin.x + (screen.size.width  - w) / 2.0);
-    CGFloat y = floor(screen.origin.y + (screen.size.height - h) / 2.0);
-    return NSMakeRect(x, y, w, h);
-}
-
-static NSTextField *
-MakeLabel(NSString *text, NSRect frame)
-{
-    NSTextField *f = [[NSTextField alloc] initWithFrame:frame];
-    [f setStringValue:text];
-    [f setEditable:NO];
-    [f setSelectable:NO];
-    [f setBezeled:NO];
-    [f setDrawsBackground:NO];
-    [f setFont:[NSFont systemFontOfSize:12.0]];
-    return f;
-}
-
-static NSButton *
-MakeImageButton(NSString *imageName, NSRect frame, id target, SEL action)
-{
-    NSButton *btn = [[NSButton alloc] initWithFrame:frame];
-    NSImage  *img = [NSImage imageNamed:imageName];
-    [btn setImage:img];
-    [btn setImagePosition:NSImageOnly];
-    [btn setBordered:YES];
-    [btn setBezelStyle:NSNeXTBezelStyle];
-    [btn setButtonType:NSMomentaryPushInButton];
-    [btn setTarget:target];
-    [btn setAction:action];
-    return btn;
-}
+static const CGFloat kSidebarWidth = 120.0;
 
 /* ── Private method declarations ─────────────────────────────────── */
 
 @interface WindowController ()
 - (void)_buildUI;
+- (void)_configureGORMOutlets;
+- (void)_layoutSubviews;
+- (void)awakeFromNib;
 - (void)_goToPage:(NSInteger)index;
 - (void)_goToPagePushingHistory:(NSInteger)index;
 - (void)_renderCurrentPage;
@@ -126,7 +88,9 @@ MakeImageButton(NSString *imageName, NSRect frame, id target, SEL action)
      * Passing nil to -initWithWindowNibName: leaves NSWindowController
      * in an incomplete state in GNUstep.
      */
-    NSRect   frame = InitialWindowFrame();
+    /* Create a temporary placeholder window — it will be replaced by
+     * the window loaded from Document.gorm in awakeFromNib. */
+    NSRect   frame = NSMakeRect(0, 0, 600, 600);
     NSWindow *win  = [[NSWindow alloc]
         initWithContentRect:frame
                   styleMask:NSTitledWindowMask
@@ -134,16 +98,12 @@ MakeImageButton(NSString *imageName, NSRect frame, id target, SEL action)
                            | NSMiniaturizableWindowMask
                            | NSResizableWindowMask
                   backing:NSBackingStoreBuffered
-                    defer:NO];
-    [win setMinSize:NSMakeSize(400.0, 300.0)];
+                    defer:YES];
 
-    self = [super initWithWindow:win];   /* initWithWindow: retains it; release our alloc ref */
+    self = [super initWithWindow:win];
     if (self == nil) {
         return nil;
     }
-
-    /* Restore saved window position and size — GNUstep saves to NSUserDefaults */
-    [self setWindowFrameAutosaveName:@"PDFViewerMainWindow"];
 
     _currentPage       = 0;
     _zoomFactor        = kZoomLevels[kDefaultZoomIndex];
@@ -156,238 +116,120 @@ MakeImageButton(NSString *imageName, NSRect frame, id target, SEL action)
     _navHistoryIndex   = -1;
     _zoomMode          = PDFZoomModeFixed;
 
-    [win setDelegate:(id)self];
     [self setDocument:document];
-    [self _buildUI];
+
+    /* Load Document.gorm — awakeFromNib fires after outlets are connected.
+     * The nib contains the real NSPanel which replaces our placeholder window. */
+    if (![NSBundle loadNibNamed:@"Document" owner:self]) {
+        NSLog(@"[WindowController] ERROR: Could not load Document.gorm");
+    }
 
     /* Apply saved zoom preference */
-    CGFloat savedZoom =
-        [[NSUserDefaults standardUserDefaults]
-             floatForKey:PDFViewerDefaultZoomKey];
+    CGFloat savedZoom = [[NSUserDefaults standardUserDefaults]
+                             floatForKey:PDFViewerDefaultZoomKey];
     if (savedZoom > 0.0) {
         _zoomFactor = savedZoom;
-        [self _selectZoomPopupForFactor:_zoomFactor];
     }
 
     return self;
 }
 
+- (void)awakeFromNib
+{
+    /* awakeFromNib can be called more than once if the nib is loaded
+     * multiple times (one per document). Guard against double-init. */
+    if (_scrollView != nil) return;
+
+    /* Adopt the nib window — _navbar is always in the nib's panel. */
+    NSWindow *nibWindow = (_navbar != nil) ? [_navbar window] : nil;
+    if (nibWindow != nil && nibWindow != [self window]) {
+        [self setWindow:nibWindow];
+        [nibWindow setDelegate:(id)self];
+        [nibWindow setMinSize:NSMakeSize(400.0, 300.0)];
+        [self setWindowFrameAutosaveName:@"PDFViewerMainWindow"];
+    }
+
+    [self _buildUI];
+    [self _selectZoomPopupForFactor:_zoomFactor];
+}
+
 - (void)_buildUI
 {
-    NSView  *content    = [[self window] contentView];
-    NSRect   bounds     = [content bounds];
-    CGFloat  fullWidth  = bounds.size.width;
-    CGFloat  fullHeight = bounds.size.height;
+    /* Delegates to _configureGORMOutlets which runs after awakeFromNib
+     * ensures all outlets are connected. */
+    [self _configureGORMOutlets];
+}
 
-    /* 1. Navigation bar ─────────────────────────────────────────────
-     *
-     * Controls are centred within the navbar.
-     * Layout (left→right):
-     *   [◀◀] [◀] [▶] [▶▶]  [page] of [total]  Zoom: [popup]  612×792 pt
-     *
-     * Total controls width is calculated first, then offset to centre.
-     */
-    NSRect navRect = NSMakeRect(0,
-                                fullHeight - kNavbarHeight,
-                                fullWidth, kNavbarHeight);
-    NSView *navbar = [[NSView alloc] initWithFrame:navRect];
-    [navbar setAutoresizingMask:NSViewWidthSizable | NSViewMinYMargin];
+/** Called from awakeFromNib — all GORM outlets are connected at this point. */
+- (void)_configureGORMOutlets
+{
+    NSView *content = [[self window] contentView];
 
-    /* Fixed control dimensions */
-    static const CGFloat kBtnW   = 28.0;
-    static const CGFloat kBtnH   = 24.0;
-    static const CGFloat kGap    =  4.0;
-    static const CGFloat kFieldW = 40.0;   /* page number field */
-    static const CGFloat kFieldH = 24.0;
-    static const CGFloat kTextH  = 18.0;   /* labels and "of" */
-    static const CGFloat kPopupW = 70.0;
-    static const CGFloat kPopupH = 24.0;
-
-    /* Vertical centre of the navbar */
-    CGFloat midY = kNavbarHeight / 2.0;
-    #define VY(h) floor(midY - (h) / 2.0)
-
-    /* Calculate total width for centering */
-    CGFloat totalW = kBtnW*4 + kGap*3    /* 4 nav buttons */
-                   + 8.0                 /* gap after buttons */
-                   + kFieldW + 4.0       /* page field */
-                   + 20.0 + 4.0          /* "of" label */
-                   + 36.0 + 12.0         /* total label */
-                   + 40.0 + 4.0          /* "Zoom:" label */
-                   + kPopupW + 6.0       /* zoom popup */
-                   + 28.0 + 4.0          /* infoPanel button + gap */
-                   + kBtnW + kGap        /* singlePage button */
-                   + kBtnW + kGap        /* continuous button */
-                   + kBtnW;              /* find button */
-
-    CGFloat bx = floor((fullWidth - totalW) / 2.0);
-    if (bx < 4.0) bx = 4.0;
-
-    /* Navigation buttons */
-    NSButton *firstBtn = MakeImageButton(
-        @"FirstPage",    NSMakeRect(bx, VY(kBtnH), kBtnW, kBtnH),
-        self, @selector(goToFirstPage:));
-    bx += kBtnW + kGap;
-    NSButton *prevBtn = MakeImageButton(
-        @"PreviousPage", NSMakeRect(bx, VY(kBtnH), kBtnW, kBtnH),
-        self, @selector(goToPreviousPage:));
-    bx += kBtnW + kGap;
-    NSButton *nextBtn = MakeImageButton(
-        @"NextPage",     NSMakeRect(bx, VY(kBtnH), kBtnW, kBtnH),
-        self, @selector(goToNextPage:));
-    bx += kBtnW + kGap;
-    NSButton *lastBtn = MakeImageButton(
-        @"LastPage",     NSMakeRect(bx, VY(kBtnH), kBtnW, kBtnH),
-        self, @selector(goToLastPage:));
-    bx += kBtnW + 8.0;
-
-    /* Page number field — 40×24 px */
-    _pageField = [[NSTextField alloc]
-                    initWithFrame:NSMakeRect(bx, VY(kFieldH), kFieldW, kFieldH)];
-    [_pageField setAlignment:NSCenterTextAlignment];
-    [_pageField setFont:[NSFont systemFontOfSize:12.0]];
-    [_pageField setTarget:self];
-    [_pageField setAction:@selector(goToPageFromField:)];
-    bx += kFieldW + 4.0;
-
-    /* "of" — 20×20 px */
-    NSTextField *ofLabel = MakeLabel(@"of", NSMakeRect(bx, VY(kTextH), 20.0, kTextH));
-    bx += 20.0 + 4.0;
-
-    /* total — 36×20 px */
-    NSTextField *totalLabel = MakeLabel(@"—", NSMakeRect(bx, VY(kTextH), 36.0, kTextH));
-    [totalLabel setTag:100];
-    bx += 36.0 + 12.0;
-
-    /* "Zoom:" — 40×20 px */
-    NSTextField *zoomLabel = MakeLabel(@"Zoom:", NSMakeRect(bx, VY(kTextH), 40.0, kTextH));
-    bx += 40.0 + 4.0;
-
-    /* Zoom popup — 70 px wide, always pulls down */
-    _zoomPopup = [[NSPopUpButton alloc]
-                    initWithFrame:NSMakeRect(bx, VY(kPopupH), kPopupW, kPopupH)
-                       pullsDown:NO];
-    [[_zoomPopup cell] setArrowPosition:NSPopUpArrowAtBottom];
-    [[_zoomPopup cell] setPreferredEdge:NSMaxYEdge];
+    /* ── Zoom popup ── */
+    [_zoomPopup removeAllItems];
     for (NSInteger i = 0; i < kZoomLevelCount; i++) {
         [_zoomPopup addItemWithTitle:
             [NSString stringWithFormat:@"%.0f %%", kZoomLevels[i] * 100.0]];
     }
-    /* Add separator then fit modes */
     [[_zoomPopup menu] addItem:[NSMenuItem separatorItem]];
     [_zoomPopup addItemWithTitle:@"Fit Width"];
     [[_zoomPopup lastItem] setTag:PDFZoomModeFitWidth];
     [_zoomPopup addItemWithTitle:@"Fit Page"];
     [[_zoomPopup lastItem] setTag:PDFZoomModeFitPage];
-
     [_zoomPopup selectItemAtIndex:kDefaultZoomIndex];
-    [_zoomPopup setTarget:self];
-    [_zoomPopup setAction:@selector(zoomChanged:)];
-    bx += kPopupW + 6.0;
 
-    /* Info Panel button — 28×24 px */
-    NSButton *infoBtn = [[NSButton alloc]
-                            initWithFrame:NSMakeRect(bx, VY(kBtnH), 28.0, kBtnH)];
-    [infoBtn setImage:[NSImage imageNamed:@"infoPanel"]];
-    [infoBtn setImagePosition:NSImageOnly];
-    [infoBtn setBordered:YES];
-    [infoBtn setBezelStyle:NSNeXTBezelStyle];
-    [infoBtn setButtonType:NSMomentaryPushInButton];
-    [infoBtn setTarget:self];
-    [infoBtn setAction:@selector(showInfoPanel:)];
-    bx += 28.0 + 4.0;
+    /* ── Total-pages label: left-align so "of N" isn't clipped ── */
+    if (_totalLabel != nil) {
+        [_totalLabel setAlignment:NSLeftTextAlignment];
+        [[_totalLabel cell] setAlignment:NSLeftTextAlignment];
+        NSRect tf = [_totalLabel frame];
+        if (tf.size.width < 60.0) {
+            tf.size.width = 60.0;
+            [_totalLabel setFrame:tf];
+        }
+    }
 
-    /* Single Page button */
-    NSButton *singleBtn = MakeImageButton(
-        @"siglePage", NSMakeRect(bx, VY(kBtnH), kBtnW, kBtnH),
-        self, @selector(setSinglePageMode:));
-    bx += kBtnW + kGap;
+    /* ── Document scroll view ──
+     * Replace _documentContainer NSBox with a real NSScrollView at the same frame. */
+    NSRect docFrame = (_documentContainer != nil)
+        ? [_documentContainer frame]
+        : NSMakeRect(0, 0, [content bounds].size.width,
+                           [content bounds].size.height - 38.0);
 
-    /* Continuous button */
-    NSButton *continuousBtn = MakeImageButton(
-        @"continuousPage", NSMakeRect(bx, VY(kBtnH), kBtnW, kBtnH),
-        self, @selector(setContinuousMode:));
-    bx += kBtnW + kGap;
+    if (_documentContainer != nil) {
+        [_documentContainer removeFromSuperview];
+    }
 
-    /* Find button */
-    NSButton *findBtn = MakeImageButton(
-        @"searchText", NSMakeRect(bx, VY(kBtnH), kBtnW, kBtnH),
-        self, @selector(performFind:));
-
-    #undef VY
-
-    [navbar addSubview:firstBtn];
-    [navbar addSubview:prevBtn];
-    [navbar addSubview:nextBtn];
-    [navbar addSubview:lastBtn];
-    [navbar addSubview:_pageField];
-    [navbar addSubview:ofLabel];
-    [navbar addSubview:totalLabel];
-    [navbar addSubview:zoomLabel];
-    [navbar addSubview:_zoomPopup];
-    [navbar addSubview:infoBtn];
-    [navbar addSubview:singleBtn];
-    [navbar addSubview:continuousBtn];
-    [navbar addSubview:findBtn];
-    [content addSubview:navbar];
-
-    /* 2. Separator */
-    NSRect sepRect = NSMakeRect(0,
-                                fullHeight - kNavbarHeight - kSeparatorHeight,
-                                fullWidth, kSeparatorHeight);
-    NSBox *separator = [[NSBox alloc] initWithFrame:sepRect];
-    [separator setBoxType:NSBoxSeparator];
-    [separator setAutoresizingMask:NSViewWidthSizable | NSViewMinYMargin];
-    [content addSubview:separator];
-
-    /* 4. Body — sidebar + scroll view side by side (no NSSplitView) */
-    CGFloat bodyTop    = fullHeight - kNavbarHeight - kSeparatorHeight;
-    CGFloat bodyHeight = bodyTop;
-
-    /* 4a. Thumbnail sidebar — starts hidden, zero width */
-    _thumbnailView = [[ThumbnailView alloc]
-                        initWithFrame:NSMakeRect(0, 0, kSidebarWidth, bodyHeight)];
-    [_thumbnailView setDelegate:(id)self];
-    [_thumbnailView setAutoresizingMask:NSViewHeightSizable];
-    [_thumbnailView setHidden:YES];
-    [content addSubview:_thumbnailView];
-
-    /* 4b. Scroll view — starts full width */
-    _scrollView = [[NSScrollView alloc]
-                    initWithFrame:NSMakeRect(0, 0, fullWidth, bodyHeight)];
-    [_scrollView setHasVerticalScroller:YES];
-    [_scrollView setHasHorizontalScroller:YES];
-    [_scrollView setAutoresizingMask:NSViewWidthSizable | NSViewHeightSizable];
-    [_scrollView setDrawsBackground:YES];
-    [_scrollView setBackgroundColor:[NSColor colorWithDeviceWhite:0.55 alpha:1.0]];
-
-    /* Replace the default NSClipView with CenteredClipView so the page
-     * is always centred when smaller than the visible area */
+    _scrollView = [[NSScrollView alloc] initWithFrame:docFrame];
     CenteredClipView *clipView =
         [[CenteredClipView alloc] initWithFrame:[[_scrollView contentView] frame]];
-    [clipView setBackgroundColor:[NSColor colorWithDeviceWhite:0.55 alpha:1.0]];
     [_scrollView setContentView:clipView];
+    [_scrollView setHasHorizontalScroller:YES];
+    [_scrollView setHasVerticalScroller:YES];
+    [_scrollView setAutohidesScrollers:YES];
+    [_scrollView setDrawsBackground:YES];
+    [_scrollView setBackgroundColor:[NSColor colorWithDeviceWhite:0.55 alpha:1.0]];
+    [_scrollView setAutoresizingMask:NSViewWidthSizable | NSViewHeightSizable];
+    /* Add below navbar in Z-order */
+    [content addSubview:_scrollView positioned:NSWindowBelow relativeTo:_navbar];
 
     _pageContainer = [[GrayContainerView alloc]
-                         initWithFrame:NSMakeRect(0, 0, fullWidth, bodyHeight)];
+                        initWithFrame:[[_scrollView contentView] bounds]];
     [_pageContainer setAutoresizingMask:NSViewNotSizable];
 
-    _pageView = [[PDFPageView alloc]
-                    initWithFrame:NSMakeRect(0, 0, fullWidth, bodyHeight)];
+    _pageView = [[PDFPageView alloc] initWithFrame:[_pageContainer bounds]];
     [_pageView setDelegate:(id)self];
     [_pageContainer addSubview:_pageView];
 
     _continuousView = [[PDFContinuousView alloc]
-                          initWithFrame:NSMakeRect(0, 0, fullWidth, bodyHeight)];
+                        initWithFrame:[[_scrollView contentView] bounds]];
 
-    /* Set initial document view based on saved mode */
     if (_viewMode == PDFViewModeContinuous) {
         [_scrollView setDocumentView:_continuousView];
     } else {
         [_scrollView setDocumentView:_pageContainer];
     }
 
-    /* Track scroll to sync _currentPage in continuous mode */
     [[_scrollView contentView] setPostsBoundsChangedNotifications:YES];
     [[NSNotificationCenter defaultCenter]
             addObserver:self
@@ -395,8 +237,27 @@ MakeImageButton(NSString *imageName, NSRect frame, id target, SEL action)
                    name:NSViewBoundsDidChangeNotification
                  object:[_scrollView contentView]];
 
-    [content addSubview:_scrollView];
+    /* ── Thumbnail view ──
+     * ThumbnailView already contains its own internal NSScrollView+NSTableView,
+     * so we add it directly to the content view (NOT wrapped in another
+     * scroll view, which would create a double scroll bar). */
+    NSRect thumbFrame = (_thumbnailContainer != nil)
+        ? [_thumbnailContainer frame]
+        : NSMakeRect(0, 0, kSidebarWidth, docFrame.size.height);
+
+    if (_thumbnailContainer != nil) {
+        [_thumbnailContainer removeFromSuperview];
+    }
+
+    _thumbnailView = [[ThumbnailView alloc] initWithFrame:thumbFrame];
+    [_thumbnailView setDelegate:(id)self];
+    [content addSubview:_thumbnailView positioned:NSWindowBelow relativeTo:_navbar];
+    [_thumbnailView setHidden:YES];
+
+    /* ── Initial layout ── */
+    [self _layoutSubviews];
 }
+
 
 /* ── Public ── */
 
@@ -828,32 +689,15 @@ MakeImageButton(NSString *imageName, NSRect frame, id target, SEL action)
 {
     _thumbnailsVisible = !_thumbnailsVisible;
 
-    NSView  *content    = [[self window] contentView];
-    NSRect   bounds     = [content bounds];
-    CGFloat  fullWidth  = MAX(bounds.size.width,  0.0);
-    CGFloat  bodyTop    = bounds.size.height - kNavbarHeight - kSeparatorHeight;
-    CGFloat  bodyHeight = MAX(bodyTop, 0.0);
-
     if (_thumbnailsVisible) {
-        CGFloat sideWidth   = MIN(kSidebarWidth, fullWidth);
-        CGFloat scrollWidth = MAX(fullWidth - sideWidth, 0.0);
-
         [_thumbnailView setHidden:NO];
-        [_thumbnailView setFrame:NSMakeRect(0,         0,
-                                            sideWidth, bodyHeight)];
-        [_scrollView    setFrame:NSMakeRect(sideWidth, 0,
-                                            scrollWidth, bodyHeight)];
         [_thumbnailView reloadWithDocument:_pdfDocument];
         [_thumbnailView selectPageAtIndex:_currentPage];
     } else {
         [_thumbnailView setHidden:YES];
-        [_scrollView    setFrame:NSMakeRect(0, 0, fullWidth, bodyHeight)];
     }
 
-    /* Re-centre after the scroll view frame changes */
-    if (_viewMode == PDFViewModeSinglePage) {
-        [self _centerPageView];
-    }
+    [self _layoutSubviews];
 }
 
 /* ── Menu validation ── */
@@ -1023,13 +867,60 @@ MakeImageButton(NSString *imageName, NSRect frame, id target, SEL action)
 
 /* ── NSWindowDelegate ── */
 
-- (void)windowDidResize:(NSNotification *)notification
+- (void)_layoutSubviews
 {
+    NSView  *content    = [[self window] contentView];
+    NSRect   bounds     = [content bounds];
+    CGFloat  fullWidth  = bounds.size.width;
+    CGFloat  fullHeight = bounds.size.height;
+
+    /* ── NavBar NSBox: centered horizontally, 2px from top ── */
+    CGFloat navBottom = fullHeight - 36.0;   /* fallback if _navbar is nil */
+    if (_navbar != nil) {
+        CGFloat navW = [_navbar frame].size.width;
+        CGFloat navH = [_navbar frame].size.height;
+        CGFloat navX = floor((fullWidth - navW) / 2.0);
+        CGFloat navY = fullHeight - navH - 2.0;
+        [_navbar setFrame:NSMakeRect(navX, navY, navW, navH)];
+        [_navbar setAutoresizingMask:NSViewMinXMargin | NSViewMaxXMargin | NSViewMinYMargin];
+        navBottom = navY;
+    }
+
+    /* ── Body height: from y=0 to bottom of navbar ── */
+    CGFloat bodyH = MAX(navBottom, 0.0);
+
+    if (_thumbnailsVisible && _thumbnailView != nil) {
+        CGFloat sideW   = MIN(kSidebarWidth, fullWidth);
+        CGFloat scrollW = MAX(fullWidth - sideW, 0.0);
+
+        [_thumbnailView setFrame:NSMakeRect(0, 0, sideW, bodyH)];
+        [_thumbnailView setHidden:NO];
+
+        [_scrollView setFrame:NSMakeRect(sideW, 0, scrollW, bodyH)];
+    } else {
+        if (_thumbnailView != nil) {
+            [_thumbnailView setHidden:YES];
+        }
+        [_scrollView setFrame:NSMakeRect(0, 0, fullWidth, bodyH)];
+    }
+
+    [_scrollView setAutoresizingMask:NSViewWidthSizable | NSViewHeightSizable];
+
+    /* Re-center / re-layout the document for the new scroll view size */
     if (_viewMode == PDFViewModeSinglePage) {
         [self _centerPageView];
+    } else {
+        /* Continuous mode: reload so pages re-center horizontally
+         * within the new scroll view width */
+        [_continuousView loadDocument:_pdfDocument zoomFactor:_zoomFactor];
+        [_continuousView scrollToPageIndex:_currentPage];
     }
-    /* Recalculate if in a fit mode */
-    [self _applyFitZoom];
+}
+
+- (void)windowDidResize:(NSNotification *)notification
+{
+    [self _layoutSubviews];   /* repositions navbar, scrollView, thumbnails, centers page */
+    [self _applyFitZoom];     /* recalculates zoom if in Fit Width / Fit Page mode */
 }
 
 - (void)windowDidBecomeKey:(NSNotification *)notification
@@ -1148,11 +1039,16 @@ MakeImageButton(NSString *imageName, NSRect frame, id target, SEL action)
                         : NSMakeSize(0, 0);
     NSSize  clipSize  = [[_scrollView contentView] bounds].size;
 
-    /* Container fills the visible area or the page — whichever is larger */
-    CGFloat contW = MAX(imageSize.width,  clipSize.width);
+    /* The container should never be wider than the clip view UNLESS the
+     * page image itself is wider. This prevents a spurious horizontal
+     * scroller from appearing when only a vertical scroller is needed.
+     * Match the clip width exactly when the page fits; only exceed it
+     * when the page is genuinely wider than the visible area. */
+    CGFloat contW = (imageSize.width > clipSize.width)
+                    ? imageSize.width
+                    : clipSize.width;
     CGFloat contH = MAX(imageSize.height, clipSize.height);
 
-    /* Centre the page inside the container */
     CGFloat pageX = floor((contW - imageSize.width)  / 2.0);
     CGFloat pageY = floor((contH - imageSize.height) / 2.0);
 
@@ -1160,9 +1056,6 @@ MakeImageButton(NSString *imageName, NSRect frame, id target, SEL action)
     [_pageView      setFrame:NSMakeRect(pageX, pageY,
                                         imageSize.width, imageSize.height)];
 
-    /* Force a full redraw of the container to eliminate ghost trails
-     * left by previous zoom levels. The container background (gray)
-     * must be repainted before the page view redraws at the new size. */
     [_pageContainer setNeedsDisplay:YES];
     [_pageContainer displayIfNeeded];
 }
@@ -1177,11 +1070,9 @@ MakeImageButton(NSString *imageName, NSRect frame, id target, SEL action)
             [NSString stringWithFormat:@"%ld", (long)(_currentPage + 1)]];
     }
 
-    NSTextField *totalLabel =
-        (NSTextField *)[[[self window] contentView] viewWithTag:100];
-    if (totalLabel != nil) {
-        [totalLabel setStringValue:
-            [NSString stringWithFormat:@"%ld", (long)total]];
+    if (_totalLabel != nil) {
+        [_totalLabel setTitle:
+            [NSString stringWithFormat:@"of %ld", (long)total]];
     }
 }
 

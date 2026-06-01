@@ -47,6 +47,7 @@ PDFViewer_RESOURCE_FILES = \
     Resources/AboutPanel.gorm \
     Resources/Preferences.gorm \
     Resources/PrintPanel.gorm \
+    Resources/Document.gorm \
     Resources/PDFViewer-Info.plist \
     Resources/FirstPage.tiff \
     Resources/LastPage.tiff \

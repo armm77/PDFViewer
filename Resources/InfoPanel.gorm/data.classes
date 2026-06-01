@@ -2,10 +2,28 @@
     "## Comment" = "Do NOT change this file, Gorm maintains it";
     FirstResponder = {
 	Actions = (
+	    "cancelPrint:",
+	    "cancelPrintJob:",
+	    "confirmPrint:",
+	    "cycleWindows:",
+	    "findNext:",
+	    "findPrevious:",
+	    "goBack:",
+	    "goForward:",
+	    "performFind:",
+	    "printerChanged:",
+	    "radioChanged:",
 	    "showAboutPanel:",
 	    "showDocumentInfo:",
+	    "showFontsInfoPanel:",
 	    "showInfoPanel:",
-	    "showPreferences:"
+	    "showPreferences:",
+	    "showPrintPanel:",
+	    "zoomFitPage:",
+	    "zoomFitWidth:",
+	    "zoomIn:",
+	    "zoomOut:",
+	    "zoomReset:"
 	);
 	Super = NSObject;
     };
@@ -42,16 +60,55 @@
 	Actions = (
 	    "showAboutPanel:",
 	    "showInfoPanel:",
-	    "showPreferences:"
+	    "showFontsInfoPanel:",
+	    "showPreferences:",
+	    "zoomIn:",
+	    "zoomOut:",
+	    "zoomReset:",
+	    "zoomFitWidth:",
+	    "zoomFitPage:",
+	    "goBack:",
+	    "goForward:",
+	    "showPrintPanel:",
+	    "performFind:",
+	    "findNext:",
+	    "findPrevious:",
+	    "cycleWindows:"
 	);
 	Outlets = (
 	    "_aboutPanel",
+	    "_verField",
+	    "_copyrightField",
 	    "_infoPanel",
 	    "_preferencesPanel",
 	    "_aboutPanel",
+	    "_verField",
+	    "_copyrightField",
 	    "_infoPanel",
 	    "_preferencesPanel"
 	);
 	Super = NSDocumentController;
+    };
+    PDFViewerDocument = {
+	Actions = (
+	    "confirmPrint:",
+	    "cancelPrint:",
+	    "radioChanged:",
+	    "printerChanged:",
+	    "cancelPrintJob:"
+	);
+	Outlets = (
+	    "_printPanel",
+	    "_printerPopup",
+	    "_radioMatrix",
+	    "_fromField",
+	    "_toField",
+	    "_printPanel",
+	    "_printerPopup",
+	    "_radioMatrix",
+	    "_fromField",
+	    "_toField"
+	);
+	Super = NSDocument;
     };
 }

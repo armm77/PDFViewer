@@ -33,7 +33,6 @@
 
     self = [super initWithContentRect:frame
                             styleMask:NSTitledWindowMask
-                                     | NSClosableWindowMask
                                      | NSUtilityWindowMask
                             backing:NSBackingStoreBuffered
                               defer:NO];
@@ -121,32 +120,15 @@
     [_searchField selectText:nil];
 }
 
-/* ── NSTextFieldDelegate — incremental search ── */
+/* ── NSTextFieldDelegate ── */
 
 - (void)controlTextDidChange:(NSNotification *)notification
 {
-    NSString *query = [_searchField stringValue];
-
-    if ([query length] == 0) {
-        /* Clear immediately when field is emptied */
+    /* Incremental search disabled — clear results only when field is emptied,
+     * so the highlights disappear. Actual search happens on Enter or arrows. */
+    if ([[_searchField stringValue] length] == 0) {
         [NSApp sendAction:@selector(clearSearch:) to:nil from:self];
-        return;
     }
-
-    /* Debounce: cancel any pending search and schedule a new one after
-     * 300 ms so we don't search on every keystroke in long documents. */
-    [NSObject cancelPreviousPerformRequestsWithTarget:self
-                                             selector:@selector(_performIncrementalSearch)
-                                               object:nil];
-    [self performSelector:@selector(_performIncrementalSearch)
-               withObject:nil
-               afterDelay:0.3];
-}
-
-- (void)_performIncrementalSearch
-{
-    if ([[_searchField stringValue] length] == 0) return;
-    [NSApp sendAction:@selector(findNext:) to:nil from:self];
 }
 
 /* ── Private actions ── */

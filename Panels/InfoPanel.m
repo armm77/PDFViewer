@@ -57,6 +57,20 @@ FrontmostPDFDocument(void)
             }
         }
     }
+
+    /* Fallback: ask the shared document controller directly.
+     * After the GORM migration the window's windowController link may not
+     * resolve via orderedWindows, so this ensures Info/Fonts panels work. */
+    NSDocumentController *dc = [NSDocumentController sharedDocumentController];
+    id current = [dc currentDocument];
+    if ([current isKindOfClass:[PDFViewerDocument class]]) {
+        return (PDFViewerDocument *)current;
+    }
+    for (id doc in [dc documents]) {
+        if ([doc isKindOfClass:[PDFViewerDocument class]]) {
+            return (PDFViewerDocument *)doc;
+        }
+    }
     return nil;
 }
 
