@@ -15,13 +15,13 @@ jobs:
     - name: Prepare container
       run: |
         apt-get update
-        apt-get install -y --no-install-recommends ca-certificates git nodejs
+        apt-get -y upgrade
+        apt-get -y install --no-install-recommends ca-certificates git nodejs
 
     - name: APT update
       run: |
-        apt-get update
-        apt-get -y upgrade
         apt-get -y install sudo curl cmake clang git
+        apt-get -y install libpoppler-glib-dev libcairo2-dev libglib2.0-dev
 
     - name: Build core libraries
       run: |
