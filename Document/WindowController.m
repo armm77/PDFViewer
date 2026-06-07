@@ -116,19 +116,20 @@ static const CGFloat kSidebarWidth = 120.0;
     _navHistoryIndex   = -1;
     _zoomMode          = PDFZoomModeFixed;
 
+    /* Apply saved zoom preference BEFORE loading the nib, so that
+     * awakeFromNib → _selectZoomPopupForFactor: picks the correct item. */
+    CGFloat savedZoom = [[NSUserDefaults standardUserDefaults]
+                             floatForKey:PDFViewerDefaultZoomKey];
+    if (savedZoom > 0.0) {
+        _zoomFactor = savedZoom;
+    }
+
     [self setDocument:document];
 
     /* Load Document.gorm — awakeFromNib fires after outlets are connected.
      * The nib contains the real NSPanel which replaces our placeholder window. */
     if (![NSBundle loadNibNamed:@"Document" owner:self]) {
         NSLog(@"[WindowController] ERROR: Could not load Document.gorm");
-    }
-
-    /* Apply saved zoom preference */
-    CGFloat savedZoom = [[NSUserDefaults standardUserDefaults]
-                             floatForKey:PDFViewerDefaultZoomKey];
-    if (savedZoom > 0.0) {
-        _zoomFactor = savedZoom;
     }
 
     return self;
@@ -176,7 +177,8 @@ static const CGFloat kSidebarWidth = 120.0;
     [[_zoomPopup lastItem] setTag:PDFZoomModeFitWidth];
     [_zoomPopup addItemWithTitle:@"Fit Page"];
     [[_zoomPopup lastItem] setTag:PDFZoomModeFitPage];
-    [_zoomPopup selectItemAtIndex:kDefaultZoomIndex];
+    /* Select the popup item matching the current zoom (from preferences) */
+    [self _selectZoomPopupForFactor:_zoomFactor];
 
     /* ── Total-pages label: left-align so "of N" isn't clipped ── */
     if (_totalLabel != nil) {
@@ -253,6 +255,14 @@ static const CGFloat kSidebarWidth = 120.0;
     [_thumbnailView setDelegate:(id)self];
     [content addSubview:_thumbnailView positioned:NSWindowBelow relativeTo:_navbar];
     [_thumbnailView setHidden:YES];
+
+    /* ── Separator line: a 1px groove box drawn just below the navbar to
+     * divide the controls area from the document/thumbnail area. ── */
+    _separatorLine = [[NSBox alloc] initWithFrame:NSMakeRect(0, 0, 10, 2)];
+    [_separatorLine setBoxType:NSBoxSeparator];
+    [_separatorLine setBorderType:NSGrooveBorder];
+    [_separatorLine setTitlePosition:NSNoTitle];
+    [content addSubview:_separatorLine positioned:NSWindowBelow relativeTo:_navbar];
 
     /* ── Initial layout ── */
     [self _layoutSubviews];
@@ -886,8 +896,16 @@ static const CGFloat kSidebarWidth = 120.0;
         navBottom = navY;
     }
 
-    /* ── Body height: from y=0 to bottom of navbar ── */
-    CGFloat bodyH = MAX(navBottom, 0.0);
+    /* ── Separator line: spans full width, 2px below the navbar ── */
+    CGFloat sepH = 2.0;
+    CGFloat sepY = navBottom - 2.0 - sepH;   /* 2px gap between navbar and line */
+    if (_separatorLine != nil) {
+        [_separatorLine setFrame:NSMakeRect(0, sepY, fullWidth, sepH)];
+        [_separatorLine setAutoresizingMask:NSViewWidthSizable | NSViewMinYMargin];
+    }
+
+    /* ── Body height: from y=0 to just below the separator ── */
+    CGFloat bodyH = MAX(sepY, 0.0);
 
     if (_thumbnailsVisible && _thumbnailView != nil) {
         CGFloat sideW   = MIN(kSidebarWidth, fullWidth);
@@ -1037,17 +1055,20 @@ static const CGFloat kSidebarWidth = 120.0;
     NSSize  imageSize = (_pageView.pageImage != nil)
                         ? [_pageView.pageImage size]
                         : NSMakeSize(0, 0);
-    NSSize  clipSize  = [[_scrollView contentView] bounds].size;
 
-    /* The container should never be wider than the clip view UNLESS the
-     * page image itself is wider. This prevents a spurious horizontal
-     * scroller from appearing when only a vertical scroller is needed.
-     * Match the clip width exactly when the page fits; only exceed it
-     * when the page is genuinely wider than the visible area. */
-    CGFloat contW = (imageSize.width > clipSize.width)
-                    ? imageSize.width
-                    : clipSize.width;
-    CGFloat contH = MAX(imageSize.height, clipSize.height);
+    /* Visible area of the scroll view. We read the clip view bounds directly;
+     * with autohidesScrollers:YES the scroll view manages scroller visibility
+     * itself, so we must NOT toggle scrollers here (doing so mid-layout can
+     * leave a view briefly detached from the hierarchy and crash in
+     * convertRect: during the next display pass). */
+    NSSize clip = [[_scrollView contentView] bounds].size;
+
+    /* Container is exactly the visible area when the page fits, or the page
+     * size when it overflows. A 1px epsilon avoids a spurious scroller from
+     * sub-pixel rounding. */
+    const CGFloat eps = 1.0;
+    CGFloat contW = (imageSize.width  > clip.width  + eps) ? imageSize.width  : clip.width;
+    CGFloat contH = (imageSize.height > clip.height + eps) ? imageSize.height : clip.height;
 
     CGFloat pageX = floor((contW - imageSize.width)  / 2.0);
     CGFloat pageY = floor((contH - imageSize.height) / 2.0);
@@ -1057,7 +1078,6 @@ static const CGFloat kSidebarWidth = 120.0;
                                         imageSize.width, imageSize.height)];
 
     [_pageContainer setNeedsDisplay:YES];
-    [_pageContainer displayIfNeeded];
 }
 
 - (void)_updatePageLabel

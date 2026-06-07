@@ -46,27 +46,18 @@
 }
 
 /*
- * Called when the clip view or its document changes size.
- * Force a re-centre by scrolling to the current bounds origin —
- * this triggers constrainScrollPoint: which applies the centring.
+ * Re-centre the document by re-running constrainScrollPoint: via scrollToPoint:.
+ * Safe to call from outside the NSScrollView tile pass (e.g. after the page
+ * image changes). MUST NOT be called during tile (from setFrame:) and MUST
+ * NOT call reflectScrolledClipView: — both corrupt the coordinate matrix.
  */
 - (void)_centerDocumentView
 {
+    if (_inCenter) return;
+    _inCenter = YES;
     NSPoint origin = [self constrainScrollPoint:[self bounds].origin];
     [self scrollToPoint:origin];
-    [[self enclosingScrollView] reflectScrolledClipView:self];
-}
-
-- (void)setFrame:(NSRect)frame
-{
-    [super setFrame:frame];
-    [self _centerDocumentView];
-}
-
-- (void)setFrameSize:(NSSize)size
-{
-    [super setFrameSize:size];
-    [self _centerDocumentView];
+    _inCenter = NO;
 }
 
 - (BOOL)isFlipped { return YES; }

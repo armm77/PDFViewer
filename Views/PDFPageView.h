@@ -15,6 +15,9 @@
  * Use as the contentView of NSScrollView instead of the default NSClipView.
  */
 @interface CenteredClipView : NSClipView
+{
+    BOOL _inCenter;   /* re-entrancy guard for _centerDocumentView */
+}
 - (void)_centerDocumentView;
 @end
 

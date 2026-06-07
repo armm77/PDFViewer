@@ -30,6 +30,7 @@ typedef NS_ENUM(NSInteger, PDFViewMode) {
     IBOutlet NSBox             *_documentContainer;
     IBOutlet NSBox             *_thumbnailContainer;
     NSScrollView               *_scrollView;
+    NSBox                      *_separatorLine;        /* divider below navbar */
     NSView                     *_pageContainer;
     PDFPageView                *_pageView;
     PDFContinuousView          *_continuousView;
