@@ -47,6 +47,9 @@
       <key>NSRole</key>
       <string>Viewer</string>
 
+      <key>NSIcon</key>
+      <string>pdf.tiff</string>
+
       <key>NSUnixExtensions</key>
       <array>
         <string>pdf</string>

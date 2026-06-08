@@ -10,7 +10,7 @@ GNUSTEP_INSTALLATION_DOMAIN = LOCAL
 
 include $(GNUSTEP_MAKEFILES)/common.make
 
-VERSION      = 0.1.0
+VERSION      = 0.6.3
 PACKAGE_NAME = PDFViewer
 APP_NAME     = PDFViewer
 
@@ -48,7 +48,6 @@ PDFViewer_RESOURCE_FILES = \
     Resources/Preferences.gorm \
     Resources/PrintPanel.gorm \
     Resources/Document.gorm \
-    Resources/PDFViewer-Info.plist \
     Resources/FirstPage.tiff \
     Resources/LastPage.tiff \
     Resources/NextPage.tiff \
@@ -57,6 +56,7 @@ PDFViewer_RESOURCE_FILES = \
     Resources/siglePage.tiff \
     Resources/continuousPage.tiff \
     Resources/searchText.tiff \
+    Resources/pdf.tiff \
     Resources/PDFViewer.App.tiff
 
 # ── gnustep-make rules ─────────────────────────────────────────────────────────

@@ -19,24 +19,31 @@
  * Controls are configured in -awakeFromNib once outlets are wired.
  *
  * Settings persisted via NSUserDefaults:
- *   PDFViewerDefaultZoom      (CGFloat)
- *   PDFPageCacheMaxCostBytes  (NSInteger, bytes)
+ *   PDFViewerScaleMode           (NSInteger, PDFViewerScaleMode)
+ *   PDFViewerRestoreLastPage     (BOOL)
+ *   PDFViewerFirstTimeViewMode   (NSInteger, 0=Single Page, 1=Continuous)
  *
  * Outlets connected in Preferences.gorm:
- *   _zoomPopup      NSPopUpButton
- *   _cacheSlider    NSSlider
- *   _cacheSizeLabel NSTextField
+ *   _scaleModePopup         NSPopUpButton (items added in code)
+ *   _restoreLastPageCheck   NSButton (checkbox)
+ *   _firstTimeViewPopup     NSPopUpButton (items added in code: Single Page / Continuous)
  */
 @interface PreferencesPanel : NSPanel
 {
 @private
-    IBOutlet NSPopUpButton *_zoomPopup;
-    IBOutlet NSSlider      *_cacheSlider;
-    IBOutlet NSTextField   *_cacheSizeLabel;
+    IBOutlet NSPopUpButton *_scaleModePopup;
+    IBOutlet NSButton      *_restoreLastPageCheck;
+    IBOutlet NSPopUpButton *_firstTimeViewPopup;
+
+    /* Tracked independently — GNUstep's NSPopUpButton does not reliably
+     * update indexOfSelectedItem after a programmatic selectItemAtIndex:. */
+    NSInteger _scaleModeIndex;
+    NSInteger _firstTimeViewIndex;
 }
 
-- (IBAction)zoomDefaultChanged:(id)sender;
-- (IBAction)cacheSizeChanged:(id)sender;
+- (IBAction)scaleModeChanged:(id)sender;
+- (IBAction)restoreLastPageChanged:(id)sender;
+- (IBAction)firstTimeViewModeChanged:(id)sender;
 - (IBAction)applyPreferences:(id)sender;
 - (IBAction)resetToDefaults:(id)sender;
 

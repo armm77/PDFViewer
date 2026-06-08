@@ -19,8 +19,6 @@
 #import "../Panels/FindPanel.h"
 #import "../Views/PDFViewerZoom.h"
 
-static NSString *const kViewModeKey = @"PDFViewerViewMode";
-
 /**
  * GrayContainerView — opaque NSView that paints the same gray as the
  * scroll view background. Used as the _pageContainer for PDFPageView
@@ -42,6 +40,10 @@ static NSString *const kViewModeKey = @"PDFViewerViewMode";
 /* ── Constants ─────────────────────────────────────────────────── */
 
 static const CGFloat kSidebarWidth = 120.0;
+
+/** NSUserDefaults key: maps a PDF file path → @{ @"page": n } so
+ *  "Start on the last viewed page" can restore the last position. */
+static NSString *const kDocumentStateKey = @"PDFViewerDocumentState";
 
 /* ── Private method declarations ─────────────────────────────────── */
 
@@ -66,6 +68,12 @@ static const CGFloat kSidebarWidth = 120.0;
 - (CGFloat)_fitWidthZoomFactor;
 - (CGFloat)_fitPageZoomFactor;
 - (void)_applyFitZoom;
+- (CGFloat)_zoomFactorForLevelIndex:(NSInteger)idx;
+- (NSInteger)_levelIndexForZoomFactor:(CGFloat)factor;
+- (void)_determineInitialStateForDocument:(id)document;
+- (NSDictionary *)_savedStateForPath:(NSString *)path;
+- (void)_saveDocumentState;
+- (void)_preferencesDidChange:(NSNotification *)note;
 @end
 
 @implementation WindowController
@@ -105,26 +113,41 @@ static const CGFloat kSidebarWidth = 120.0;
         return nil;
     }
 
-    _currentPage       = 0;
-    _zoomFactor        = kZoomLevels[kDefaultZoomIndex];
-    _thumbnailsVisible = NO;
-    _searchResults     = nil;
-    _searchIndex       = -1;
-    _viewMode          = (PDFViewMode)[[NSUserDefaults standardUserDefaults]
-                             integerForKey:kViewModeKey];
-    _navHistory        = [NSMutableArray array];
-    _navHistoryIndex   = -1;
-    _zoomMode          = PDFZoomModeFixed;
+    _currentPage        = 0;
+    _zoomLevelIndex     = kDefaultZoomIndex;
+    _zoomFactor         = [self _zoomFactorForLevelIndex:kDefaultZoomIndex];
+    _thumbnailsVisible  = NO;
+    _searchResults      = nil;
+    _searchIndex        = -1;
+    _navHistory         = [NSMutableArray array];
+    _navHistoryIndex    = -1;
+    _zoomMode           = PDFZoomModeFixed;
+    _pendingInitialPage = 0;
+    _didInitialLoad     = NO;
 
-    /* Apply saved zoom preference BEFORE loading the nib, so that
-     * awakeFromNib → _selectZoomPopupForFactor: picks the correct item. */
+    /* Apply saved default-zoom preference BEFORE loading the nib, so that
+     * awakeFromNib → _selectZoomPopupForFactor: picks the correct item.
+     * The default zoom is stored as a logical percentage; multiply by the
+     * 100% scale calibration to get the actual rendering factor. */
     CGFloat savedZoom = [[NSUserDefaults standardUserDefaults]
                              floatForKey:PDFViewerDefaultZoomKey];
     if (savedZoom > 0.0) {
-        _zoomFactor = savedZoom;
+        _zoomFactor = savedZoom * PDFViewerScaleCalibration();
+        NSInteger lvl = [self _levelIndexForZoomFactor:_zoomFactor];
+        if (lvl >= 0) {
+            _zoomLevelIndex = lvl;
+        }
     }
 
     [self setDocument:document];
+    [self _determineInitialStateForDocument:document];
+
+    /* Re-render this window when the 100% calibration changes in Preferences. */
+    [[NSNotificationCenter defaultCenter]
+            addObserver:self
+               selector:@selector(_preferencesDidChange:)
+                   name:PDFViewerPreferencesDidChangeNotification
+                 object:nil];
 
     /* Load Document.gorm — awakeFromNib fires after outlets are connected.
      * The nib contains the real NSPanel which replaces our placeholder window. */
@@ -288,14 +311,23 @@ static const CGFloat kSidebarWidth = 120.0;
 
 - (void)reloadDocument
 {
-    _currentPage = 0;
     _pdfDocument = [(PDFViewerDocument *)[self document] pdfDocument];
+
+    NSInteger pageCount = [_pdfDocument pageCount];
+    if (!_didInitialLoad) {
+        /* First load: restore the page chosen in _determineInitialState. */
+        _currentPage    = MAX(0, MIN(_pendingInitialPage, pageCount - 1));
+        _didInitialLoad = YES;
+    } else {
+        /* Revert: keep the current position, clamped to the new page count. */
+        _currentPage = MAX(0, MIN(_currentPage, pageCount - 1));
+    }
 
     [[PDFPageCache sharedCache] invalidateAll];
 
     if (_viewMode == PDFViewModeContinuous) {
         [_continuousView loadDocument:_pdfDocument zoomFactor:_zoomFactor];
-        [_continuousView scrollToPageIndex:0];
+        [_continuousView scrollToPageIndex:_currentPage];
     } else {
         [_thumbnailView reloadWithDocument:_pdfDocument];
         [self _renderCurrentPage];
@@ -397,8 +429,9 @@ static const CGFloat kSidebarWidth = 120.0;
 
     NSInteger idx = [_zoomPopup indexOfSelectedItem];
     if (idx >= 0 && idx < kZoomLevelCount) {
-        _zoomMode   = PDFZoomModeFixed;
-        _zoomFactor = kZoomLevels[idx];
+        _zoomMode       = PDFZoomModeFixed;
+        _zoomLevelIndex = idx;
+        _zoomFactor     = [self _zoomFactorForLevelIndex:idx];
         [[PDFPageCache sharedCache] invalidateAll];
 
         if (_viewMode == PDFViewModeContinuous) {
@@ -499,8 +532,9 @@ static const CGFloat kSidebarWidth = 120.0;
 {
     if (idx < 0 || idx >= kZoomLevelCount) return;
 
-    _zoomMode   = PDFZoomModeFixed;
-    _zoomFactor = kZoomLevels[idx];
+    _zoomMode       = PDFZoomModeFixed;
+    _zoomLevelIndex = idx;
+    _zoomFactor     = [self _zoomFactorForLevelIndex:idx];
     [_zoomPopup selectItemAtIndex:idx];
 
     [[PDFPageCache sharedCache] invalidateAll];
@@ -533,15 +567,36 @@ static const CGFloat kSidebarWidth = 120.0;
 
 - (NSInteger)_currentZoomIndex
 {
-    /* Find the index matching the current zoom factor.
-     * Do NOT use indexOfSelectedItem — GNUstep may not update it
-     * immediately after selectItemAtIndex:. */
+    /* Find the level matching the current rendering factor (accounting for
+     * the 100% calibration). In Fit modes _zoomFactor is non-standard, so
+     * fall back to the last known fixed level for stepping. */
+    NSInteger idx = [self _levelIndexForZoomFactor:_zoomFactor];
+    if (idx >= 0) {
+        return idx;
+    }
+    return _zoomLevelIndex;
+}
+
+/** Rendering factor for a logical zoom level, including the 100% calibration. */
+- (CGFloat)_zoomFactorForLevelIndex:(NSInteger)idx
+{
+    NSInteger clamped = MAX(0, MIN(idx, kZoomLevelCount - 1));
+    return kZoomLevels[clamped] * PDFViewerScaleCalibration();
+}
+
+/** Inverse of -_zoomFactorForLevelIndex: — returns the matching level index,
+ *  or -1 when @a factor does not correspond to a standard zoom level. */
+- (NSInteger)_levelIndexForZoomFactor:(CGFloat)factor
+{
+    CGFloat cal = PDFViewerScaleCalibration();
+    if (cal <= 0.0) cal = 1.0;
+    CGFloat logical = factor / cal;
     for (NSInteger i = 0; i < kZoomLevelCount; i++) {
-        if (fabs(kZoomLevels[i] - _zoomFactor) < 0.001) {
+        if (fabs(kZoomLevels[i] - logical) < 0.001) {
             return i;
         }
     }
-    return kDefaultZoomIndex;
+    return -1;
 }
 
 
@@ -654,8 +709,6 @@ static const CGFloat kSidebarWidth = 120.0;
     _currentPage = [_continuousView currentPageIndex];
 
     _viewMode = PDFViewModeSinglePage;
-    [[NSUserDefaults standardUserDefaults] setInteger:_viewMode
-                                               forKey:kViewModeKey];
 
     /*
      * Install CenteredClipView BEFORE setDocumentView:
@@ -681,8 +734,6 @@ static const CGFloat kSidebarWidth = 120.0;
     NSInteger pageToShow = _currentPage;
 
     _viewMode = PDFViewModeContinuous;
-    [[NSUserDefaults standardUserDefaults] setInteger:_viewMode
-                                               forKey:kViewModeKey];
 
     [_scrollView setDocumentView:_continuousView];
 
@@ -1099,13 +1150,8 @@ static const CGFloat kSidebarWidth = 120.0;
 
 - (void)_selectZoomPopupForFactor:(CGFloat)factor
 {
-    for (NSInteger i = 0; i < kZoomLevelCount; i++) {
-        if (fabs(kZoomLevels[i] - factor) < 0.001) {
-            [_zoomPopup selectItemAtIndex:i];
-            return;
-        }
-    }
-    [_zoomPopup selectItemAtIndex:kDefaultZoomIndex];
+    NSInteger idx = [self _levelIndexForZoomFactor:factor];
+    [_zoomPopup selectItemAtIndex:(idx >= 0) ? idx : kDefaultZoomIndex];
 }
 
 - (void)_scrollViewDidScroll:(NSNotification *)note
@@ -1120,6 +1166,106 @@ static const CGFloat kSidebarWidth = 120.0;
     if (_thumbnailsVisible && _pdfDocument != nil) {
         [_thumbnailView selectPageAtIndex:_currentPage];
     }
+}
+
+/* ── Private — initial open state & persistence ── */
+
+/**
+ * Decides which page and view mode to use when the window first appears,
+ * honouring the "Start on the last viewed page" and
+ * "Opening for the first time: Show as" preferences.
+ */
+- (void)_determineInitialStateForDocument:(id)document
+{
+    NSUserDefaults *d   = [NSUserDefaults standardUserDefaults];
+    PDFDocument    *pdf = [(PDFViewerDocument *)document pdfDocument];
+    NSString       *path = (pdf != nil) ? [pdf filePath] : nil;
+
+    /* View mode is governed solely by the "Opening for the first time"
+     * preference, which is stored in the user defaults. The Display-menu
+     * toggles change the live view only and are intentionally NOT persisted,
+     * so the preference always takes precedence when a document is opened. */
+    _viewMode = (PDFViewMode)[d integerForKey:PDFViewerFirstTimeViewModeKey];
+    if (_viewMode != PDFViewModeSinglePage &&
+        _viewMode != PDFViewModeContinuous) {
+        _viewMode = PDFViewModeSinglePage;
+    }
+
+    /* Restore the last viewed page only (when "Start on the last viewed
+     * page" is enabled). */
+    _pendingInitialPage = 0;
+    if ([d boolForKey:PDFViewerRestoreLastPageKey] && path != nil) {
+        NSDictionary *state = [self _savedStateForPath:path];
+        if (state != nil) {
+            _pendingInitialPage = [state[@"page"] integerValue];
+        }
+    }
+}
+
+- (NSDictionary *)_savedStateForPath:(NSString *)path
+{
+    if (path == nil) return nil;
+    NSDictionary *all = [[NSUserDefaults standardUserDefaults]
+                            dictionaryForKey:kDocumentStateKey];
+    id entry = all[path];
+    return [entry isKindOfClass:[NSDictionary class]] ? entry : nil;
+}
+
+/** Records the last viewed page for this document so it can be restored on
+ *  the next open. The view mode is deliberately not stored — it always comes
+ *  from the "Opening for the first time" preference. No-op when
+ *  "Start on the last viewed page" is disabled. */
+- (void)_saveDocumentState
+{
+    NSUserDefaults *d = [NSUserDefaults standardUserDefaults];
+    if (![d boolForKey:PDFViewerRestoreLastPageKey]) return;
+
+    NSString *path = (_pdfDocument != nil) ? [_pdfDocument filePath] : nil;
+    if (path == nil) return;
+
+    NSMutableDictionary *all = [[d dictionaryForKey:kDocumentStateKey] mutableCopy];
+    if (all == nil) {
+        all = [NSMutableDictionary dictionary];
+    }
+    all[path] = @{ @"page" : @(_currentPage) };
+    [d setObject:all forKey:kDocumentStateKey];
+}
+
+/**
+ * Reacts to the user applying Preferences. Only the 100% scale calibration
+ * changes how an already-open document renders, so recompute the rendering
+ * factor for the active zoom and redraw.
+ */
+- (void)_preferencesDidChange:(NSNotification *)note
+{
+    if (_pdfDocument == nil) return;
+
+    if (_zoomMode == PDFZoomModeFixed) {
+        _zoomFactor = [self _zoomFactorForLevelIndex:_zoomLevelIndex];
+    } else if (_zoomMode == PDFZoomModeFitWidth) {
+        _zoomFactor = [self _fitWidthZoomFactor];
+    } else {
+        _zoomFactor = [self _fitPageZoomFactor];
+    }
+
+    [[PDFPageCache sharedCache] invalidateAll];
+
+    if (_viewMode == PDFViewModeContinuous) {
+        [_continuousView loadDocument:_pdfDocument zoomFactor:_zoomFactor];
+        [_continuousView scrollToPageIndex:_currentPage];
+    } else {
+        [self _renderCurrentPage];
+    }
+}
+
+- (void)windowWillClose:(NSNotification *)notification
+{
+    [self _saveDocumentState];
+}
+
+- (void)dealloc
+{
+    [[NSNotificationCenter defaultCenter] removeObserver:self];
 }
 
 @end

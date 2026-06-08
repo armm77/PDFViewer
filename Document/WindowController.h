@@ -54,6 +54,11 @@ typedef NS_ENUM(NSInteger, PDFViewMode) {
 
     /* Zoom mode */
     PDFZoomMode _zoomMode;
+    NSInteger   _zoomLevelIndex;   /* logical kZoomLevels index when in Fixed mode */
+
+    /* Initial open state (restore last page / first-time view mode) */
+    NSInteger   _pendingInitialPage;
+    BOOL        _didInitialLoad;
 }
 
 - (instancetype)initForDocument:(PDFViewerDocument *)document;

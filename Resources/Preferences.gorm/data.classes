@@ -4,25 +4,59 @@
 	Actions = (
 	    "applyPreferences:",
 	    "cacheSizeChanged:",
+	    "cycleWindows:",
+	    "findNext:",
+	    "findPrevious:",
+	    "firstTimeViewModeChanged:",
+	    "goBack:",
+	    "goForward:",
+	    "performFind:",
 	    "resetToDefaults:",
+	    "restoreLastPageChanged:",
+	    "scaleModeChanged:",
+	    "showAboutPanel:",
 	    "showDocumentInfo:",
+	    "showFontsInfoPanel:",
 	    "showInfoPanel:",
 	    "showPreferences:",
-	    "zoomDefaultChanged:"
+	    "showPrintPanel:",
+	    "zoomDefaultChanged:",
+	    "zoomFitPage:",
+	    "zoomFitWidth:",
+	    "zoomIn:",
+	    "zoomOut:",
+	    "zoomReset:"
 	);
 	Super = NSObject;
     };
     PDFViewerController = {
 	Actions = (
+	    "showAboutPanel:",
 	    "showInfoPanel:",
-	    "showDocumentInfo:",
-	    "showPreferences:"
+	    "showFontsInfoPanel:",
+	    "showPreferences:",
+	    "zoomIn:",
+	    "zoomOut:",
+	    "zoomReset:",
+	    "zoomFitWidth:",
+	    "zoomFitPage:",
+	    "goBack:",
+	    "goForward:",
+	    "showPrintPanel:",
+	    "performFind:",
+	    "findNext:",
+	    "findPrevious:",
+	    "cycleWindows:"
 	);
 	Outlets = (
 	    "_aboutPanel",
+	    "_verField",
+	    "_copyrightField",
 	    "_infoPanel",
 	    "_preferencesPanel",
 	    "_aboutPanel",
+	    "_verField",
+	    "_copyrightField",
 	    "_infoPanel",
 	    "_preferencesPanel"
 	);
@@ -38,18 +72,19 @@
     };
     PreferencesPanel = {
 	Actions = (
-	    "zoomDefaultChanged:",
-	    "cacheSizeChanged:",
+	    "scaleModeChanged:",
+	    "restoreLastPageChanged:",
+	    "firstTimeViewModeChanged:",
 	    "applyPreferences:",
 	    "resetToDefaults:"
 	);
 	Outlets = (
-	    "_zoomPopup",
-	    "_cacheSlider",
-	    "_cacheSizeLabel",
-	    "_zoomPopup",
-	    "_cacheSlider",
-	    "_cacheSizeLabel"
+	    "_scaleModePopup",
+	    "_restoreLastPageCheck",
+	    "_firstTimeViewPopup",
+	    "_scaleModePopup",
+	    "_restoreLastPageCheck",
+	    "_firstTimeViewPopup"
 	);
 	Super = NSPanel;
     };

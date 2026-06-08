@@ -69,6 +69,9 @@
     NSDictionary *defaults = @{
         PDFPageCacheMaxCostDefaultsKey : @(128 * 1024 * 1024),
         PDFViewerDefaultZoomKey        : @(1.0),
+        PDFViewerScaleModeKey          : @(PDFViewerScaleModePrintSize),
+        PDFViewerRestoreLastPageKey    : @(YES),
+        PDFViewerFirstTimeViewModeKey  : @(0),   /* 0 = Single Page */
     };
     [[NSUserDefaults standardUserDefaults] registerDefaults:defaults];
 }
@@ -83,11 +86,13 @@
 - (IBAction)showAboutPanel:(id)sender
 {
     if (_aboutPanel == nil) {
-        NSString *plist = [[NSBundle mainBundle]
-                              pathForResource:@"PDFViewer-Info" ofType:@"plist"];
-        NSDictionary *info = [NSDictionary dictionaryWithContentsOfFile:plist];
-        if (!info) {
-            NSLog(@"PDFViewerController: could not load PDFViewer-Info.plist.");
+        /* App metadata lives in the bundle's merged Info dictionary
+         * (Info-gnustep.plist), which gnustep-make builds from
+         * PDFViewerInfo.plist at the project root — no separate resource
+         * file to locate. */
+        NSDictionary *info = [[NSBundle mainBundle] infoDictionary];
+        if (info == nil) {
+            NSLog(@"PDFViewerController: bundle info dictionary unavailable.");
             info = @{};
         }
         if (![NSBundle loadNibNamed:@"AboutPanel" owner:self]) {

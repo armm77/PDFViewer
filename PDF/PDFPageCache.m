@@ -22,6 +22,46 @@ static const NSInteger kPDFPageCacheAbsoluteMaxCostBytes = 1024 * 1024 * 1024;
 /** NSUserDefaults key for the user-configured limit. */
 NSString * const PDFPageCacheMaxCostDefaultsKey = @"PDFPageCacheMaxCostBytes";
 NSString * const PDFViewerDefaultZoomKey        = @"PDFViewerDefaultZoom";
+NSString * const PDFViewerScaleModeKey          = @"PDFViewerScaleMode";
+NSString * const PDFViewerRestoreLastPageKey    = @"PDFViewerRestoreLastPage";
+NSString * const PDFViewerFirstTimeViewModeKey  = @"PDFViewerFirstTimeViewMode";
+
+NSString * const PDFViewerPreferencesDidChangeNotification =
+    @"PDFViewerPreferencesDidChangeNotification";
+
+/** Fallback screen resolution (dots per inch) used when the windowing
+ *  system does not report a meaningful NSDeviceResolution. 96 DPI is the
+ *  conventional assumption for desktop displays. */
+static const CGFloat kFallbackScreenPPI = 96.0;
+
+/** Reads the main screen's horizontal resolution in dots per inch. */
+static CGFloat PDFViewerScreenPPI(void)
+{
+    NSScreen *screen = [NSScreen mainScreen];
+    if (screen != nil) {
+        NSValue *resVal = [[screen deviceDescription] objectForKey:NSDeviceResolution];
+        if (resVal != nil) {
+            NSSize res = [resVal sizeValue];   /* dots per inch */
+            /* GNUstep frequently reports the logical 72 dpi; in that case
+             * print-size mode collapses to 1:1, which is the safe behaviour. */
+            if (res.width > 1.0) {
+                return res.width;
+            }
+        }
+    }
+    return kFallbackScreenPPI;
+}
+
+CGFloat PDFViewerScaleCalibration(void)
+{
+    NSInteger mode = [[NSUserDefaults standardUserDefaults]
+                         integerForKey:PDFViewerScaleModeKey];
+    if (mode == PDFViewerScaleModePrintSize) {
+        CGFloat factor = PDFViewerScreenPPI() / 72.0;
+        return (factor > 0.0) ? factor : 1.0;
+    }
+    return 1.0;
+}
 
 /* ── Cache key helper ────────────────────────────────────────────── */
 

@@ -9,53 +9,66 @@
 */
 #import "PreferencesPanel.h"
 #import "../PDF/PDFPageCache.h"
-#import "../Views/PDFViewerZoom.h"
 
-
-static const NSInteger kCacheSliderMin =   32;
-static const NSInteger kCacheSliderMax = 1024;
-
-static const NSInteger  kCacheDefaultMB      = 128;
+/* Popup item titles (kept identical between populate and read). */
+static NSString *const kScalePixelTitle = @"1 point = 1 pixel";
+static NSString *const kScalePrintTitle = @"Size on screen = printout";
 
 @implementation PreferencesPanel
 
 - (void)awakeFromNib
 {
-    /*
-     * Called by GORM after all outlets (_zoomPopup, _cacheSlider,
-     * _cacheSizeLabel) are connected. Safe to configure controls here.
-     */
+    /* Called by GORM after all outlets are connected. */
     [self _loadCurrentValues];
 }
 
 /* ── Actions ── */
 
-- (IBAction)zoomDefaultChanged:(id)sender
+/* The settings below are previewed in the controls and committed on Apply. */
+
+- (IBAction)scaleModeChanged:(id)sender
+{
+    /* Record the choice now; indexOfSelectedItem is unreliable at Apply time. */
+    NSString *title = [_scaleModePopup titleOfSelectedItem];
+    _scaleModeIndex = ([title isEqualToString:kScalePixelTitle])
+                    ? PDFViewerScaleModePixel
+                    : PDFViewerScaleModePrintSize;
+}
+
+- (IBAction)restoreLastPageChanged:(id)sender
 {
     /* Preview only — saved on Apply. */
 }
 
-- (IBAction)cacheSizeChanged:(id)sender
+- (IBAction)firstTimeViewModeChanged:(id)sender
 {
-    NSInteger mb = (NSInteger)[_cacheSlider intValue];
-    [_cacheSizeLabel setStringValue:
-        [NSString stringWithFormat:@"%ld MB", (long)mb]];
+    /* Record the choice now; indexOfSelectedItem is unreliable at Apply time. */
+    NSString *title = [_firstTimeViewPopup titleOfSelectedItem];
+    _firstTimeViewIndex = ([title isEqualToString:@"Continuous"]) ? 1 : 0;
 }
 
 - (IBAction)applyPreferences:(id)sender
 {
     NSUserDefaults *defaults = [NSUserDefaults standardUserDefaults];
 
-    NSInteger zoomIdx = [_zoomPopup indexOfSelectedItem];
-    if (zoomIdx >= 0 && zoomIdx < kZoomLevelCount) {
-        [defaults setFloat:(float)kZoomLevels[zoomIdx] forKey:PDFViewerDefaultZoomKey];
+    /* ── 100% scale interpretation ── */
+    [defaults setInteger:_scaleModeIndex forKey:PDFViewerScaleModeKey];
+
+    /* ── Restore last viewed page (checkbox) ── */
+    if (_restoreLastPageCheck != nil) {
+        BOOL restore = ([_restoreLastPageCheck state] == NSOnState);
+        [defaults setBool:restore forKey:PDFViewerRestoreLastPageKey];
     }
 
-    NSInteger mb    = (NSInteger)[_cacheSlider intValue];
-    NSInteger bytes = mb * 1024 * 1024;
-    [defaults setInteger:bytes forKey:PDFPageCacheMaxCostDefaultsKey];
+    /* ── First-time view mode (0 = Single Page, 1 = Continuous) ── */
+    [defaults setInteger:_firstTimeViewIndex forKey:PDFViewerFirstTimeViewModeKey];
+
     [defaults synchronize];
-    [[PDFPageCache sharedCache] reloadCostLimitFromDefaults];
+
+    /* Let open windows re-render at the new 100% calibration. */
+    [[NSNotificationCenter defaultCenter]
+        postNotificationName:PDFViewerPreferencesDidChangeNotification
+                      object:nil];
 
     [self close];
 }
@@ -63,10 +76,13 @@ static const NSInteger  kCacheDefaultMB      = 128;
 - (IBAction)resetToDefaults:(id)sender
 {
     NSUserDefaults *defaults = [NSUserDefaults standardUserDefaults];
-    [defaults setFloat:1.0 forKey:PDFViewerDefaultZoomKey];
-    [defaults setInteger:kCacheDefaultMB * 1024 * 1024 forKey:PDFPageCacheMaxCostDefaultsKey];
+    [defaults setInteger:PDFViewerScaleModePrintSize forKey:PDFViewerScaleModeKey];
+    [defaults setBool:YES forKey:PDFViewerRestoreLastPageKey];
+    [defaults setInteger:0 forKey:PDFViewerFirstTimeViewModeKey];
     [defaults synchronize];
-    [[PDFPageCache sharedCache] reloadCostLimitFromDefaults];
+    [[NSNotificationCenter defaultCenter]
+        postNotificationName:PDFViewerPreferencesDidChangeNotification
+                      object:nil];
     [self _loadCurrentValues];
 }
 
@@ -74,38 +90,35 @@ static const NSInteger  kCacheDefaultMB      = 128;
 
 - (void)_loadCurrentValues
 {
-    if (_zoomPopup == nil || _cacheSlider == nil) {
-        return;
-    }
-
     NSUserDefaults *defaults = [NSUserDefaults standardUserDefaults];
 
-    [_zoomPopup removeAllItems];
-    for (NSInteger i = 0; i < kZoomLevelCount; i++) {
-        [_zoomPopup addItemWithTitle:
-            [NSString stringWithFormat:@"%.0f %%",
-             kZoomLevels[i] * 100.0]];
+    /* ── 100% scale interpretation ── */
+    if (_scaleModePopup != nil) {
+        [_scaleModePopup removeAllItems];
+        [_scaleModePopup addItemWithTitle:kScalePixelTitle];   /* index 0 = pixel     */
+        [_scaleModePopup addItemWithTitle:kScalePrintTitle];   /* index 1 = printout  */
+        NSInteger mode = [defaults integerForKey:PDFViewerScaleModeKey];
+        if (mode < 0 || mode > 1) mode = PDFViewerScaleModePrintSize;
+        [_scaleModePopup selectItemAtIndex:mode];
+        _scaleModeIndex = mode;
     }
 
-    CGFloat savedZoom = [defaults floatForKey:PDFViewerDefaultZoomKey];
-    for (NSInteger i = 0; i < kZoomLevelCount; i++) {
-        if (fabs(kZoomLevels[i] - savedZoom) < 0.001) {
-            [_zoomPopup selectItemAtIndex:i];
-            break;
-        }
+    /* ── Restore last viewed page ── */
+    if (_restoreLastPageCheck != nil) {
+        BOOL restore = [defaults boolForKey:PDFViewerRestoreLastPageKey];
+        [_restoreLastPageCheck setState:(restore ? NSOnState : NSOffState)];
     }
 
-    [_cacheSlider setMinValue:(double)kCacheSliderMin];
-    [_cacheSlider setMaxValue:(double)kCacheSliderMax];
-
-    NSInteger savedBytes = [defaults integerForKey:PDFPageCacheMaxCostDefaultsKey];
-    NSInteger savedMB    = savedBytes / (1024 * 1024);
-    if (savedMB < kCacheSliderMin) savedMB = kCacheSliderMin;
-    if (savedMB > kCacheSliderMax) savedMB = kCacheSliderMax;
-
-    [_cacheSlider setIntValue:(int)savedMB];
-    [_cacheSizeLabel setStringValue:
-        [NSString stringWithFormat:@"%ld MB", (long)savedMB]];
+    /* ── First-time view mode popup ── */
+    if (_firstTimeViewPopup != nil) {
+        [_firstTimeViewPopup removeAllItems];
+        [_firstTimeViewPopup addItemWithTitle:@"Single Page"];
+        [_firstTimeViewPopup addItemWithTitle:@"Continuous"];
+        NSInteger viewIdx = [defaults integerForKey:PDFViewerFirstTimeViewModeKey];
+        if (viewIdx < 0 || viewIdx > 1) viewIdx = 0;
+        [_firstTimeViewPopup selectItemAtIndex:viewIdx];
+        _firstTimeViewIndex = viewIdx;   /* keep our tracked value in sync */
+    }
 }
 
 @end
