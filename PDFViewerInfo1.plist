@@ -1,0 +1,30 @@
+{
+	"ApplicationDescription" = "PDF viewer for the NEXTSPACE desktop.";
+	ApplicationIcon = "PDFViewer.App.tiff";
+	ApplicationName = PDFViewer;
+	ApplicationRelease = "0.6.3";
+	Authors = (
+		"Andres Morales",
+	);
+	Copyright = "Copyright 2020-2026, NEXTSPACE Inc. All Rights Reserverd.";
+	CopyrightDescription = GPL;
+	FullVersionID = "0.6.3";
+	NSExecutable = PDFViewer;
+	NSIcon = "PDFViewer.App.tiff";
+	NSMainNibFile = "PDFViewer.gorm";
+	NSPrincipalClass = NSApplication;
+	NSDocumentClass = PDFViewerDocument;
+	NSRole = Viewer;
+	URL = "https://github.com/armm77";
+
+    NSTypes = (
+        {
+            NSIcon = "pdf.tiff";
+            NSUnixExtensions = (pdf);
+        },
+        {
+            NSIcon = "pdf.tiff";
+            NSUnixExtensions = (PDF);
+        }
+    );
+}

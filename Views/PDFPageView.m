@@ -10,21 +10,7 @@
 #import "PDFPageView.h"
 #import "../Application/PDFViewerController.h"
 
-/* ── CenteredClipView ─────────────────────────────────────────────────
- * Keeps the document view centred when smaller than the visible area.
- */
 @implementation CenteredClipView
-
-/*
- * The correct way to centre in NSClipView is to adjust the clip view's
- * own bounds origin — not the document view's frameOrigin.
- * GNUstep resets the document view's frameOrigin on every scroll event,
- * so moving it directly has no lasting effect.
- *
- * By overriding constrainScrollPoint: we ensure that when the document
- * is smaller than the clip view, the "scroll origin" is forced to the
- * negative offset that centres the document visually.
- */
 
 - (NSPoint)constrainScrollPoint:(NSPoint)proposed
 {
@@ -45,12 +31,6 @@
     return [super constrainScrollPoint:origin];
 }
 
-/*
- * Re-centre the document by re-running constrainScrollPoint: via scrollToPoint:.
- * Safe to call from outside the NSScrollView tile pass (e.g. after the page
- * image changes). MUST NOT be called during tile (from setFrame:) and MUST
- * NOT call reflectScrolledClipView: — both corrupt the coordinate matrix.
- */
 - (void)_centerDocumentView
 {
     if (_inCenter) return;
@@ -196,10 +176,6 @@ static NSColor *SelectionColor(void)
     }
     /* ── Zoom — Cmd + / Cmd - / Cmd 0 ── */
     else if (flags == NSCommandKeyMask) {
-        /* Route through PDFViewerController which tracks the correct
-         * WindowController instance — avoids GNUstep's duplicate
-         * windowController bug where [[self window] windowController]
-         * and _delegate may point to an empty instance. */
         id controller = [NSDocumentController sharedDocumentController];
         if (code == 24) {
             [controller zoomIn:self];
@@ -328,12 +304,6 @@ static NSColor *SelectionColor(void)
 
 - (IBAction)copy:(id)sender
 {
-    /*
-     * The actual text extraction happens in WindowController, which
-     * implements -copy: in the responder chain and has access to the
-     * current PDFPage and zoom factor.
-     * Forwarding up the chain is the correct pattern here.
-     */
     [NSApp sendAction:@selector(copySelectedText:) to:nil from:self];
 }
 

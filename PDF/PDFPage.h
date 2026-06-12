@@ -31,10 +31,7 @@
     NSSize     _pointSize;     /* Page size in PDF points (1 pt = 1/72 in) */
 }
 
-/** Zero-based index of this page inside its document. */
 @property (nonatomic, readonly) NSInteger index;
-
-/** Page dimensions in PDF points. */
 @property (nonatomic, readonly) NSSize pointSize;
 
 /**
@@ -54,14 +51,6 @@
  * The search is case-insensitive.
  */
 - (NSArray *)findText:(NSString *)text zoomFactor:(CGFloat)zoomFactor;
-
-/**
- * Extracts the plain text contained within @a selectionRect.
- * @a selectionRect must be in flipped view coordinates (pixels)
- * at the given @a zoomFactor.
- *
- * Returns nil if no text is found in the rectangle.
- */
 - (NSString *)textInRect:(NSRect)selectionRect zoomFactor:(CGFloat)zoomFactor;
 
 @end

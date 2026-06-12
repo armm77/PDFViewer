@@ -89,8 +89,6 @@ static const CGFloat kRowHeight    = kRowPadding + kThumbHeight
 
 @end
 
-/* ── ThumbnailView ───────────────────────────────────────────────── */
-
 @implementation ThumbnailView
 
 @synthesize delegate = _delegate;
@@ -125,8 +123,6 @@ static const CGFloat kRowHeight    = kRowPadding + kThumbHeight
     [_tableView scrollRowToVisible:index];
 }
 
-/* ── NSTableViewDataSource ── */
-
 - (NSInteger)numberOfRowsInTableView:(NSTableView *)tv
 {
     return (_document != nil) ? [_document pageCount] : 0;
@@ -143,8 +139,6 @@ objectValueForTableColumn:(NSTableColumn *)col
 {
     return [NSString stringWithFormat:@"%ld", (long)(row + 1)];
 }
-
-/* ── NSTableViewDelegate ── */
 
 - (void)tableView:(NSTableView *)tv
   willDisplayCell:(id)cell
@@ -169,7 +163,6 @@ objectValueForTableColumn:(NSTableColumn *)col
         }
     }
 
-    /* NSImageCell handles image storage and copy safely */
     [(ThumbnailCell *)cell setImage:thumb];
 }
 
@@ -189,16 +182,12 @@ objectValueForTableColumn:(NSTableColumn *)col
     return kRowHeight;
 }
 
-/* ── Layout ── */
-
 - (void)setFrame:(NSRect)frame
 {
     [super setFrame:frame];
     [_scrollView setFrame:[self bounds]];
     [_tableView sizeToFit];
 }
-
-/* ── Private ── */
 
 - (void)_buildSubviews
 {

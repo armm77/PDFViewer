@@ -35,29 +35,10 @@
  * @param index    Index into results of the active match (-1 = none)
  */
 - (void)setSearchResults:(NSArray *)results activeIndex:(NSInteger)index;
-
-/** Scrolls the active search match into the visible area. */
 - (void)scrollActiveSearchResultToVisible;
-
-/** Clears all search highlights and the current text selection. */
 - (void)clearHighlightsAndSelection;
-
-/**
- * Returns the page index and rect (in page coordinates at current zoom)
- * for the given point in view coordinates.
- * Returns NSNotFound if point does not hit any page.
- */
 - (NSInteger)pageIndexForPoint:(NSPoint)point pageRect:(NSRect *)outPageRect;
-
-/**
- * Returns the page index of the current text selection, or -1 if none.
- */
 - (NSInteger)selectionPageIndex;
-
-/**
- * Returns the selection rect in page-local coordinates at the current zoom.
- * Returns NSZeroRect if no selection is active.
- */
 - (NSRect)selectionRectInPageCoords;
 
 @end

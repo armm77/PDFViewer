@@ -27,11 +27,9 @@
   <key>NSMainNibFile</key>
   <string>PDFViewer</string>
 
-  <!-- Custom NSDocumentController subclass — must match class name exactly -->
   <key>NSDocumentController</key>
   <string>PDFViewerController</string>
 
-  <!-- Document types: NSUnixExtensions is the correct key for GNUstep -->
   <key>NSTypes</key>
   <array>
     <dict>

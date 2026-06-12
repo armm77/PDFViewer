@@ -15,8 +15,6 @@
 
 static const CGFloat kPageGap = 16.0;
 
-/* ── Highlight colors (same as PDFPageView) ── */
-
 static NSColor *HighlightColor(void)
 {
     return [NSColor colorWithDeviceRed:1.0 green:0.9 blue:0.0 alpha:0.40];
@@ -116,8 +114,6 @@ static NSColor *SelectionColor(void)
 
     if (!handled) [super keyDown:event];
 }
-
-/* ── Public — document ── */
 
 - (void)loadDocument:(PDFDocument *)document zoomFactor:(CGFloat)zoom
 {
@@ -301,7 +297,6 @@ static NSColor *SelectionColor(void)
     NSRect clipped   = NSIntersectionRect(_selectionRect, pageFrame);
     if (NSIsEmptyRect(clipped)) return NSZeroRect;
 
-    /* Convert to page-local coords */
     return NSMakeRect(
         clipped.origin.x - pageFrame.origin.x,
         clipped.origin.y - pageFrame.origin.y,
@@ -393,8 +388,6 @@ static NSColor *SelectionColor(void)
         [NSBezierPath strokeRect:NSInsetRect(pageFrame, -0.5, -0.5)];
     }
 }
-
-/* ── Private ── */
 
 - (void)_layoutPages
 {

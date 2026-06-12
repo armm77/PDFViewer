@@ -28,7 +28,6 @@
     NSTextField *_printProgressLabel;
     NSTask      *_printTask;
 
-    /* State set before opening the panel */
     NSInteger _currentPage;
     NSInteger _pageCount;
 }
@@ -38,26 +37,12 @@
 
 /** Filename without extension, used as the window title. */
 - (NSString *)displayName;
-
-/**
- * Called by PDFViewerController to open the print panel.
- * Not an IBAction — the menu is wired to PDFViewerController.
- */
 - (void)_runPrint;
 
-/** Stops the modal with code 1 — wired to the Print button in PrintPanel.gorm. */
 - (IBAction)confirmPrint:(id)sender;
-
-/** Stops the modal with code 0 — wired to the Cancel button in PrintPanel.gorm. */
 - (IBAction)cancelPrint:(id)sender;
-
-/** Enables/disables range fields when the Range radio is selected. */
 - (IBAction)radioChanged:(id)sender;
-
-/** Called when the user changes the selected printer — wired to NSPopUpButton. */
 - (IBAction)printerChanged:(id)sender;
-
-/** Cancels an in-progress lpr job. */
 - (IBAction)cancelPrintJob:(id)sender;
 
 /** Enables/disables menu items. */

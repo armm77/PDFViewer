@@ -17,12 +17,6 @@
 
 @implementation PDFViewerController
 
-/* ── NSDocumentController overrides ── */
-
-/**
- * Returns the document class for a given type name.
- * This is how GNUstep maps a type string to an NSDocument subclass.
- */
 - (Class)documentClassForType:(NSString *)typeName
 {
     if ([typeName isEqualToString:@"PDF Document"]) {
@@ -35,7 +29,7 @@
 {
     return @"PDF Document";
 }
-
+/*
 - (NSArray *)fileExtensionsFromType:(NSString *)typeName
 {
     if ([typeName isEqualToString:@"PDF Document"]) {
@@ -51,9 +45,7 @@
     }
     return [super typeFromFileExtension:extension];
 }
-
-/* ── NSApplicationDelegate ── */
-
+*/
 - (void)applicationDidFinishLaunching:(NSNotification *)notification
 {
     /* Pre-load printer list in background so NSPrintPanel opens faster */
@@ -81,15 +73,9 @@
     return NO;
 }
 
-/* ── Panel actions ── */
-
 - (IBAction)showAboutPanel:(id)sender
 {
     if (_aboutPanel == nil) {
-        /* App metadata lives in the bundle's merged Info dictionary
-         * (Info-gnustep.plist), which gnustep-make builds from
-         * PDFViewerInfo.plist at the project root — no separate resource
-         * file to locate. */
         NSDictionary *info = [[NSBundle mainBundle] infoDictionary];
         if (info == nil) {
             NSLog(@"PDFViewerController: bundle info dictionary unavailable.");
@@ -137,13 +123,6 @@
     }
     [_preferencesPanel makeKeyAndOrderFront:sender];
 }
-
-/* ── Zoom/Find forwarding ────────────────────────────────────────────
- * GNUstep menus send actions to FirstResponder then up the chain.
- * WindowController is not always in that chain when a panel has focus.
- * PDFViewerController (app delegate) is always reachable — forward to
- * the key window's controller. */
-
 
 - (WindowController *)_frontWindowController
 {

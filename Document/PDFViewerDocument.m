@@ -30,17 +30,11 @@
 
 @synthesize pdfDocument = _pdfDocument;
 
-/* ═══════════════════════════════════════════════════════
-   NSDocument overrides
-   ═══════════════════════════════════════════════════════ */
-
 - (void)makeWindowControllers
 {
     WindowController *wc = [[WindowController alloc] initForDocument:self];
     [self addWindowController:wc];
 
-    /* Defer showWindow: — calling it directly here corrupts the GNUstep
-       call stack on return from makeWindowControllers. */
     [self performSelector:@selector(_showAndLoadWindow)
                withObject:nil
                afterDelay:0.0];
@@ -283,10 +277,6 @@
 {
 }
 
-/* ═══════════════════════════════════════════════════════
-   Private helpers
-   ═══════════════════════════════════════════════════════ */
-
 /** Cancels an in-progress lpr job. */
 - (IBAction)cancelPrintJob:(id)sender
 {
@@ -370,7 +360,6 @@
 
     [_printTask launch];
 
-    /* Show progress panel as modal — returns when task finishes or is cancelled */
     [_printProgressPanel center];
     [_printProgressPanel makeKeyAndOrderFront:nil];
     [NSApp runModalForWindow:_printProgressPanel];

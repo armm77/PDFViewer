@@ -28,4 +28,4 @@ typedef NS_ENUM(NSInteger, PDFZoomMode) {
     PDFZoomModeFitPage    = 101,
 };
 
-#endif /* PDFVIEWER_ZOOM_H */
+#endif

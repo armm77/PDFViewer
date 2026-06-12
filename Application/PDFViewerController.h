@@ -14,22 +14,6 @@
 @class FontsInfoPanel;
 @class PreferencesPanel;
 
-/**
- * PDFViewerController
- *
- * Central application controller — MVC pattern.
- * Subclasses NSDocumentController and acts as NSApplicationDelegate.
- *
- * Panel loading follows the Grab.app pattern:
- *   - Each panel is an IBOutlet on this controller.
- *   - loadNibNamed:owner:self wires the outlet on first call.
- *   - Subsequent calls go straight to makeKeyAndOrderFront:.
- *
- * Outlets (connected via loadNibNamed:owner:self at runtime):
- *   _aboutPanel        AboutPanel   ← AboutPanel.gorm
- *   _infoPanel         InfoPanel    ← InfoPanel.gorm
- *   _preferencesPanel  NSPanel      ← Preferences.gorm
- */
 @interface PDFViewerController : NSDocumentController <NSApplicationDelegate>
 {
 @private
@@ -40,25 +24,16 @@
     IBOutlet NSPanel          *_preferencesPanel;
 }
 
-/* ── NSDocumentController overrides ── */
 - (Class)documentClassForType:(NSString *)typeName;
 - (NSString *)defaultType;
-- (NSArray *)fileExtensionsFromType:(NSString *)typeName;
-- (NSString *)typeFromFileExtension:(NSString *)extension;
+//- (NSArray *)fileExtensionsFromType:(NSString *)typeName;
+//- (NSString *)typeFromFileExtension:(NSString *)extension;
 
-/* ── Menu actions ── */
-
-/** PDFViewer menu → About… — shows application information. */
 - (IBAction)showAboutPanel:(id)sender;
-
-/** Info menu → Info Panel… — shows frontmost document metadata. */
 - (IBAction)showInfoPanel:(id)sender;
 - (IBAction)showFontsInfoPanel:(id)sender;
-
-/** PDFViewer menu → Preferences… */
 - (IBAction)showPreferences:(id)sender;
 
-/* ── Zoom / Find forwarding to front window ── */
 - (IBAction)zoomIn:(id)sender;
 - (IBAction)zoomOut:(id)sender;
 - (IBAction)zoomReset:(id)sender;
@@ -66,7 +41,7 @@
 - (IBAction)zoomFitPage:(id)sender;
 - (IBAction)goBack:(id)sender;
 - (IBAction)goForward:(id)sender;
-/** File menu → Print — loads PrintPanel.gorm and runs it as modal. */
+
 - (IBAction)showPrintPanel:(id)sender;
 - (IBAction)performFind:(id)sender;
 - (IBAction)findNext:(id)sender;

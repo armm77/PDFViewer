@@ -38,7 +38,7 @@ NSDateFromGDateTime(GDateTime *dt)
     if (dt == NULL) {
         return nil;
     }
-    /* g_date_time_to_unix() returns seconds since Unix epoch (1970-01-01). */
+
     gint64 unixTime = g_date_time_to_unix(dt);
     g_date_time_unref(dt);
     return [NSDate dateWithTimeIntervalSince1970:(NSTimeInterval)unixTime];
@@ -56,8 +56,6 @@ NSStringFromGCharTransfer(gchar *str)
     g_free(str);
     return result;
 }
-
-/* ── Implementation ──────────────────────────────────────────────── */
 
 @implementation PDFDocument
 

@@ -1,0 +1,19 @@
+/*
+    Project: PDFViewer
+    Copyright (C) 2026 Andres Morales
+
+    This program is free software; you can redistribute it and/or modify
+    it under the terms of the GNU General Public License as published by
+    the Free Software Foundation; either version 2 of the License, or
+    (at your option) any later version.
+*/
+#import <AppKit/AppKit.h>
+#import "Application/PDFViewerController.h"
+#import "Document/PDFViewerDocument.h"
+
+int main(int argc, const char *argv[])
+{
+    [PDFViewerController sharedDocumentController];
+
+    return NSApplicationMain(argc, argv);
+}

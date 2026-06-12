@@ -35,10 +35,7 @@
 
 @property (nonatomic, weak) id<ThumbnailViewDelegate> delegate;
 
-/** Loads thumbnails for a new document; resets selection to page 0. */
 - (void)reloadWithDocument:(PDFDocument *)document;
-
-/** Programmatically selects a row without triggering the delegate. */
 - (void)selectPageAtIndex:(NSInteger)index;
 
 @end

@@ -15,13 +15,12 @@ PACKAGE_NAME = PDFViewer
 APP_NAME     = PDFViewer
 
 PDFViewer_APPLICATION_ICON = PDFViewer.App.tiff
-
 PDFViewer_MAIN_MODEL_FILE = PDFViewer.gorm
 PDFViewer_PRINCIPAL_CLASS = NSApplication
 
 # ── App metadata ───────────────────────────────────────────────────────────────
 PDFViewer_OBJC_FILES = \
-    main.m \
+    PDFViewer_main.m \
     Application/PDFViewerController.m \
     Document/PDFViewerDocument.m \
     Document/WindowController.m \
