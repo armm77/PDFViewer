@@ -29,23 +29,7 @@
 {
     return @"PDF Document";
 }
-/*
-- (NSArray *)fileExtensionsFromType:(NSString *)typeName
-{
-    if ([typeName isEqualToString:@"PDF Document"]) {
-        return @[@"pdf", @"PDF"];
-    }
-    return [super fileExtensionsFromType:typeName];
-}
 
-- (NSString *)typeFromFileExtension:(NSString *)extension
-{
-    if ([[extension lowercaseString] isEqualToString:@"pdf"]) {
-        return @"PDF Document";
-    }
-    return [super typeFromFileExtension:extension];
-}
-*/
 - (void)applicationDidFinishLaunching:(NSNotification *)notification
 {
     /* Pre-load printer list in background so NSPrintPanel opens faster */
@@ -60,7 +44,6 @@
 
     NSDictionary *defaults = @{
         PDFPageCacheMaxCostDefaultsKey : @(128 * 1024 * 1024),
-        PDFViewerDefaultZoomKey        : @(1.0),
         PDFViewerScaleModeKey          : @(PDFViewerScaleModePrintSize),
         PDFViewerRestoreLastPageKey    : @(YES),
         PDFViewerFirstTimeViewModeKey  : @(0),   /* 0 = Single Page */

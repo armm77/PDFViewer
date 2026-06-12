@@ -21,7 +21,6 @@ static const NSInteger kPDFPageCacheAbsoluteMaxCostBytes = 1024 * 1024 * 1024;
 
 /** NSUserDefaults key for the user-configured limit. */
 NSString * const PDFPageCacheMaxCostDefaultsKey = @"PDFPageCacheMaxCostBytes";
-NSString * const PDFViewerDefaultZoomKey        = @"PDFViewerDefaultZoom";
 NSString * const PDFViewerScaleModeKey          = @"PDFViewerScaleMode";
 NSString * const PDFViewerRestoreLastPageKey    = @"PDFViewerRestoreLastPage";
 NSString * const PDFViewerFirstTimeViewModeKey  = @"PDFViewerFirstTimeViewMode";

@@ -26,14 +26,11 @@
 
 - (Class)documentClassForType:(NSString *)typeName;
 - (NSString *)defaultType;
-//- (NSArray *)fileExtensionsFromType:(NSString *)typeName;
-//- (NSString *)typeFromFileExtension:(NSString *)extension;
 
 - (IBAction)showAboutPanel:(id)sender;
 - (IBAction)showInfoPanel:(id)sender;
 - (IBAction)showFontsInfoPanel:(id)sender;
 - (IBAction)showPreferences:(id)sender;
-
 - (IBAction)zoomIn:(id)sender;
 - (IBAction)zoomOut:(id)sender;
 - (IBAction)zoomReset:(id)sender;
@@ -41,7 +38,6 @@
 - (IBAction)zoomFitPage:(id)sender;
 - (IBAction)goBack:(id)sender;
 - (IBAction)goForward:(id)sender;
-
 - (IBAction)showPrintPanel:(id)sender;
 - (IBAction)performFind:(id)sender;
 - (IBAction)findNext:(id)sender;

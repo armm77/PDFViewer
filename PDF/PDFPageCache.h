@@ -26,9 +26,6 @@
 /** NSUserDefaults key for the user-configured cache size limit (NSInteger, bytes). */
 extern NSString * const PDFPageCacheMaxCostDefaultsKey;
 
-/** NSUserDefaults key for the user-configured default zoom level (CGFloat). */
-extern NSString * const PDFViewerDefaultZoomKey;
-
 /** NSUserDefaults key — how the 100% zoom level is interpreted (NSInteger, a PDFViewerScaleMode). */
 extern NSString * const PDFViewerScaleModeKey;
 

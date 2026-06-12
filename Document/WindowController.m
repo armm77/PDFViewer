@@ -125,20 +125,6 @@ static NSString *const kDocumentStateKey = @"PDFViewerDocumentState";
     _pendingInitialPage = 0;
     _didInitialLoad     = NO;
 
-    /* Apply saved default-zoom preference BEFORE loading the nib, so that
-     * awakeFromNib → _selectZoomPopupForFactor: picks the correct item.
-     * The default zoom is stored as a logical percentage; multiply by the
-     * 100% scale calibration to get the actual rendering factor. */
-    CGFloat savedZoom = [[NSUserDefaults standardUserDefaults]
-                             floatForKey:PDFViewerDefaultZoomKey];
-    if (savedZoom > 0.0) {
-        _zoomFactor = savedZoom * PDFViewerScaleCalibration();
-        NSInteger lvl = [self _levelIndexForZoomFactor:_zoomFactor];
-        if (lvl >= 0) {
-            _zoomLevelIndex = lvl;
-        }
-    }
-
     [self setDocument:document];
     [self _determineInitialStateForDocument:document];
 
