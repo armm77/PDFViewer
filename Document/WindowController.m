@@ -41,9 +41,18 @@
 
 static const CGFloat kSidebarWidth = 120.0;
 
+/** Fraction of the screen's available height used when auto-sizing a
+ *  document window on open, leaving room at the bottom (e.g. for minimised
+ *  application icons). */
+static const CGFloat kWindowHeightFraction = 0.93;
+
 /** NSUserDefaults key: maps a PDF file path → @{ @"page": n } so
  *  "Start on the last viewed page" can restore the last position. */
 static NSString *const kDocumentStateKey = @"PDFViewerDocumentState";
+
+/** NSUserDefaults key: last window position (NSStringFromPoint), restored
+ *  when a document opens. */
+static NSString *const kWindowOriginKey = @"PDFViewerWindowOrigin";
 
 /* ── Private method declarations ─────────────────────────────────── */
 
@@ -57,10 +66,15 @@ static NSString *const kDocumentStateKey = @"PDFViewerDocumentState";
 - (void)_renderCurrentPage;
 - (void)_updatePageLabel;
 - (void)_selectZoomPopupForFactor:(CGFloat)factor;
+- (void)_selectZoomPopupForMode:(PDFZoomMode)mode;
+- (void)_sizeWindowToPage;
+- (void)_adjustWindowForThumbnails:(BOOL)showing;
 - (void)_runSearchForQuery:(NSString *)query;
 - (void)_applySearchResults;
 - (void)_scrollViewDidScroll:(NSNotification *)note;
 - (void)windowDidResize:(NSNotification *)notification;
+- (void)windowDidMove:(NSNotification *)notification;
+- (void)_saveWindowOrigin;
 - (void)_centerPageView;
 - (void)showInfoPanel:(id)sender;
 - (void)_applyZoomIndex:(NSInteger)idx;
@@ -156,7 +170,8 @@ static NSString *const kDocumentStateKey = @"PDFViewerDocumentState";
         [self setWindow:nibWindow];
         [nibWindow setDelegate:(id)self];
         [nibWindow setMinSize:NSMakeSize(400.0, 300.0)];
-        [self setWindowFrameAutosaveName:@"PDFViewerMainWindow"];
+        /* No frame autosave: the window is sized to the page on open
+         * (see -_sizeWindowToPage), Preview-style. */
     }
 
     [self _buildUI];
@@ -304,8 +319,16 @@ static NSString *const kDocumentStateKey = @"PDFViewerDocumentState";
         /* First load: restore the page chosen in _determineInitialState. */
         _currentPage    = MAX(0, MIN(_pendingInitialPage, pageCount - 1));
         _didInitialLoad = YES;
+
+        /* Size the window to the page's aspect ratio at ~80% of the screen
+         * height (Preview-style), then fit the page into it. The
+         * window is already on-screen, so chrome metrics are valid. */
+        [self _sizeWindowToPage];
+        _zoomMode   = PDFZoomModeFitPage;
+        _zoomFactor = [self _fitPageZoomFactor];
+        [self _selectZoomPopupForMode:PDFZoomModeFitPage];
     } else {
-        /* Revert: keep the current position, clamped to the new page count. */
+        /* Revert: keep the current position and zoom, clamped. */
         _currentPage = MAX(0, MIN(_currentPage, pageCount - 1));
     }
 
@@ -418,7 +441,9 @@ static NSString *const kDocumentStateKey = @"PDFViewerDocumentState";
         _zoomMode       = PDFZoomModeFixed;
         _zoomLevelIndex = idx;
         _zoomFactor     = [self _zoomFactorForLevelIndex:idx];
-        [[PDFPageCache sharedCache] invalidateAll];
+        /* No cache wipe: entries are keyed by (document, page, width), so a
+         * new zoom renders under a new key and previously rendered levels
+         * stay available for instant revisits. NSCache bounds total memory. */
 
         if (_viewMode == PDFViewModeContinuous) {
             PDFDocument *doc = _pdfDocument;
@@ -523,7 +548,7 @@ static NSString *const kDocumentStateKey = @"PDFViewerDocumentState";
     _zoomFactor     = [self _zoomFactorForLevelIndex:idx];
     [_zoomPopup selectItemAtIndex:idx];
 
-    [[PDFPageCache sharedCache] invalidateAll];
+    /* No cache wipe — see zoomChanged: keyed by (document, page, width). */
 
     if (_viewMode == PDFViewModeContinuous) {
         PDFDocument *doc = _pdfDocument;
@@ -743,6 +768,10 @@ static NSString *const kDocumentStateKey = @"PDFViewerDocumentState";
     } else {
         [_thumbnailView setHidden:YES];
     }
+
+    /* Grow the window by the sidebar width so the thumbnails don't take
+     * space from the document area (and shrink it back when hiding). */
+    [self _adjustWindowForThumbnails:_thumbnailsVisible];
 
     [self _layoutSubviews];
 }
@@ -1140,6 +1169,124 @@ static NSString *const kDocumentStateKey = @"PDFViewerDocumentState";
     [_zoomPopup selectItemAtIndex:(idx >= 0) ? idx : kDefaultZoomIndex];
 }
 
+/** Selects the popup item tagged with a fit mode (Fit Width / Fit Page). */
+- (void)_selectZoomPopupForMode:(PDFZoomMode)mode
+{
+    NSInteger count = (NSInteger)[[_zoomPopup itemArray] count];
+    for (NSInteger i = 0; i < count; i++) {
+        if ([[_zoomPopup itemAtIndex:i] tag] == mode) {
+            [_zoomPopup selectItemAtIndex:i];
+            return;
+        }
+    }
+}
+
+/**
+ * Sizes the document window to the first page's aspect ratio at ~80% of
+ * the available screen height (excluding menu bar and dock, and leaving
+ * room at the bottom for minimised apps), with the
+ * width proportional to that height. Combined with Fit Page this lets the
+ * page fill the window with little wasted space — mirroring how Preview
+ * opens documents — so manual resizing is rarely needed.
+ */
+- (void)_sizeWindowToPage
+{
+    NSWindow *win = [self window];
+    if (win == nil || _pdfDocument == nil) return;
+
+    NSSize page = [_pdfDocument pageSizeAtIndex:_currentPage];
+    if (page.width <= 0.0 || page.height <= 0.0) return;
+
+    NSScreen *screen = [win screen];
+    if (screen == nil) screen = [NSScreen mainScreen];
+    if (screen == nil) return;
+    NSRect visible = [screen visibleFrame];
+
+    /* Height of the toolbar strip sitting above the page area. */
+    const CGFloat navbarH = 38.0;
+
+    /* Content height when the frame uses kWindowHeightFraction of the
+     * visible height, leaving room at the bottom for minimised apps. */
+    CGFloat targetFrameH = visible.size.height * kWindowHeightFraction;
+    NSRect targetFrame   = NSMakeRect(0.0, 0.0, visible.size.width, targetFrameH);
+    NSRect targetContent = [win contentRectForFrameRect:targetFrame];
+    CGFloat pageAreaH    = targetContent.size.height - navbarH;
+    if (pageAreaH < 120.0) pageAreaH = targetContent.size.height;
+
+    /* Width proportional to the page's aspect ratio. */
+    CGFloat aspect    = page.width / page.height;
+    CGFloat pageAreaW = pageAreaH * aspect;
+
+    NSRect content = NSMakeRect(0.0, 0.0, pageAreaW, pageAreaH + navbarH);
+    NSRect frame   = [win frameRectForContentRect:content];
+
+    /* Never exceed the visible screen area; honour the window minimum. */
+    NSSize minSize = [win minSize];
+    frame.size.width  = MAX(minSize.width,  MIN(frame.size.width,  visible.size.width));
+    frame.size.height = MAX(minSize.height, MIN(frame.size.height, visible.size.height));
+
+    /* Position: restore the last saved location if we have one; otherwise
+     * centre horizontally and align to the top of the visible area. */
+    NSString *savedOrigin = [[NSUserDefaults standardUserDefaults]
+                                stringForKey:kWindowOriginKey];
+    if (savedOrigin != nil && [savedOrigin length] > 0) {
+        frame.origin = NSPointFromString(savedOrigin);
+    } else {
+        frame.origin.x = visible.origin.x + (visible.size.width  - frame.size.width) / 2.0;
+        frame.origin.y = visible.origin.y + (visible.size.height - frame.size.height);
+    }
+
+    /* Keep the window fully within the visible area. */
+    if (frame.origin.x < visible.origin.x) frame.origin.x = visible.origin.x;
+    if (frame.origin.y < visible.origin.y) frame.origin.y = visible.origin.y;
+    if (NSMaxX(frame) > NSMaxX(visible))   frame.origin.x = NSMaxX(visible) - frame.size.width;
+    if (NSMaxY(frame) > NSMaxY(visible))   frame.origin.y = NSMaxY(visible) - frame.size.height;
+
+    [win setFrame:frame display:YES];
+}
+
+/**
+ * Widens the window by the sidebar width when the thumbnail panel is shown
+ * (and narrows it back when hidden), so the document area keeps its width
+ * instead of being squeezed by the sidebar. The window grows toward the
+ * left — where the sidebar sits — so the document stays put on screen.
+ */
+- (void)_adjustWindowForThumbnails:(BOOL)showing
+{
+    NSWindow *win = [self window];
+    if (win == nil) return;
+
+    NSScreen *screen = [win screen];
+    if (screen == nil) screen = [NSScreen mainScreen];
+    NSRect visible = (screen != nil) ? [screen visibleFrame] : [win frame];
+
+    NSRect   frame = [win frame];
+    CGFloat  delta = kSidebarWidth;
+
+    if (showing) {
+        frame.origin.x   -= delta;   /* grow toward the left (where the sidebar is) */
+        frame.size.width += delta;
+
+        /* Keep the window within the visible area. */
+        if (frame.origin.x < visible.origin.x) {
+            frame.origin.x = visible.origin.x;
+        }
+        if (NSMaxX(frame) > NSMaxX(visible)) {
+            frame.size.width = NSMaxX(visible) - frame.origin.x;
+        }
+    } else {
+        frame.origin.x   += delta;   /* restore previous position/width */
+        frame.size.width -= delta;
+
+        CGFloat minW = [win minSize].width;
+        if (frame.size.width < minW) {
+            frame.size.width = minW;
+        }
+    }
+
+    [win setFrame:frame display:YES];
+}
+
 - (void)_scrollViewDidScroll:(NSNotification *)note
 {
     if (_viewMode != PDFViewModeContinuous) return;
@@ -1247,6 +1394,30 @@ static NSString *const kDocumentStateKey = @"PDFViewerDocumentState";
 - (void)windowWillClose:(NSNotification *)notification
 {
     [self _saveDocumentState];
+    [self _saveWindowOrigin];
+    [[NSUserDefaults standardUserDefaults] synchronize];
+}
+
+/** Remembers the current window position so the next document opens there. */
+- (void)windowDidMove:(NSNotification *)notification
+{
+    [self _saveWindowOrigin];
+}
+
+- (void)_saveWindowOrigin
+{
+    NSWindow *win = [self window];
+    if (win == nil) return;
+    NSPoint origin = [win frame].origin;
+    /* When the sidebar is showing the window was grown leftward by
+     * kSidebarWidth; store the position as if it were hidden, so reopening
+     * (sidebar hidden by default) lands the document where the user left it. */
+    if (_thumbnailsVisible) {
+        origin.x += kSidebarWidth;
+    }
+    [[NSUserDefaults standardUserDefaults]
+        setObject:NSStringFromPoint(origin)
+           forKey:kWindowOriginKey];
 }
 
 - (void)dealloc

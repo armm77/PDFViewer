@@ -1,63 +1,28 @@
-<?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE plist PUBLIC "-//GNUstep//DTD plist 0.9//EN"
-    "http://www.gnustep.org/plist-0_9.xml">
-<plist version="0.9">
-<dict>
-  <key>ApplicationName</key>
-  <string>PDFViewer</string>
+{
+    ApplicationName        = PDFViewer;
+    ApplicationDescription = "PDF viewer for the NEXTSPACE desktop.";
+    ApplicationIcon        = "PDFViewer.App.tiff";
+    ApplicationRelease     = "0.6.3";
+    FullVersionID          = "0.6.3";
+    Authors                = ( "Andres Morales" );
+    Copyright              = "Copyright 2020-2026, NEXTSPACE Inc. All Rights Reserved.";
+    CopyrightDescription   = GPL;
+    URL                    = "https://github.com/armm77";
 
-  <key>NSIcon</key>
-  <string>PDFViewer.App.tiff</string>
+    NSExecutable     = PDFViewer;
+    NSIcon           = "PDFViewer.App.tiff";
+    NSMainNibFile    = "PDFViewer.gorm";
+    NSPrincipalClass = NSApplication;
 
-  <key>CFBundleIconFile</key>
-  <string>PDFViewer</string>
-
-  <key>ApplicationDescription</key>
-  <string>PDF viewer for the NEXTSPACE desktop</string>
-
-  <key>ApplicationRelease</key>
-  <string>0.6.3</string>
- 
-  <key>Copyright</key>
-  <string>Copyright 2020-2026, NEXTSPACE Inc. All Rights Reserverd.</string>
-
-  <key>NSPrincipalClass</key>
-  <string>NSApplication</string>
-
-  <key>NSMainNibFile</key>
-  <string>PDFViewer</string>
-
-  <key>NSDocumentController</key>
-  <string>PDFViewerController</string>
-
-  <key>NSTypes</key>
-  <array>
-    <dict>
-      <key>NSName</key>
-      <string>PDF Document</string>
-
-      <key>NSHumanReadableName</key>
-      <string>PDF Document</string>
-
-      <key>NSDocumentClass</key>
-      <string>PDFViewerDocument</string>
-
-      <key>NSRole</key>
-      <string>Viewer</string>
-
-      <key>NSIcon</key>
-      <string>pdf.tiff</string>
-
-      <key>NSUnixExtensions</key>
-      <array>
-        <string>pdf</string>
-      </array>
-
-      <key>NSMIMETypes</key>
-      <array>
-        <string>application/pdf</string>
-      </array>
-    </dict>
-  </array>
-</dict>
-</plist>
+    NSTypes = (
+        {
+            NSName              = "PDF Document";
+            NSHumanReadableName = "PDF Document";
+            NSDocumentClass     = PDFViewerDocument;
+            NSRole              = Viewer;
+            NSIcon              = "pdf.tiff";
+            NSUnixExtensions    = ( pdf, PDF );
+            NSMIMETypes         = ( "application/pdf" );
+        }
+    );
+}

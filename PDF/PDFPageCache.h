@@ -18,8 +18,9 @@
  * pre-rendered NSImage objects.
  *
  * The cache is automatically purged by the system under memory
- * pressure. The maximum cost (in bytes) is configurable from
- * Preferences and persisted via NSUserDefaults.
+ * pressure. The maximum cost defaults to 128 MB (see PDFPageCache.m);
+ * a different limit can be provided via the PDFPageCacheMaxCostBytes
+ * user default, read at startup.
  *
  * All methods must be called from the main thread.
  */

@@ -66,17 +66,21 @@ CGFloat PDFViewerScaleCalibration(void)
 
 /**
  * Returns a string key that uniquely identifies a rendered image.
- * Format: "<pageIndex>|<width>"
+ * Format: "<documentKey>|<pageIndex>|<width>"
  *
- * Note: PDFPage holds no back-reference to its document, so the key
- * does not include a document path. Per-document invalidation falls
- * back to invalidateAll via invalidateEntriesForDocumentPath:.
+ * The document key (the owning document's file path, set by PDFDocument)
+ * scopes entries per document, so pages with the same index and width in
+ * two different documents never collide.
  */
 static inline NSString *
 CacheKeyForPage(PDFPage *page, CGFloat width)
 {
-    return [NSString stringWithFormat:@"%ld|%.0f",
-            (long)[page index], width];
+    NSString *docKey = [page documentKey];
+    if (docKey == nil) {
+        docKey = @"";
+    }
+    return [NSString stringWithFormat:@"%@|%ld|%.0f",
+            docKey, (long)[page index], width];
 }
 
 /* ── Implementation ──────────────────────────────────────────────── */
@@ -132,10 +136,11 @@ CacheKeyForPage(PDFPage *page, CGFloat width)
     [_cache setObject:image forKey:key cost:cost];
 }
 
-/** Removes all cached entries for a given document path.
- *  PDFPage has no back-reference to its document, so keys are not
- *  tracked per-path. This invalidates the entire cache, which is safe
- *  because documents are always opened one at a time in this app. */
+/** Removes cached entries for a given document.
+ *  NSCache cannot enumerate or remove keys by prefix, so this clears the
+ *  whole cache. That is acceptable here: cache keys are document-scoped
+ *  (so correctness never depends on this), and it runs only when a
+ *  document is opened, closed, or reverted. */
 - (void)invalidateEntriesForDocumentPath:(NSString *)path
 {
     NSParameterAssert(path != nil);

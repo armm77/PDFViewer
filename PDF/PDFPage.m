@@ -22,6 +22,7 @@
 
 @synthesize index     = _index;
 @synthesize pointSize = _pointSize;
+@synthesize documentKey = _documentKey;
 
 /* ── Designated initialiser (package-private) ── */
 

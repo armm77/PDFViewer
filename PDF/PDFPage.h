@@ -29,10 +29,18 @@
     void      *_popplerPage;   /* PopplerPage* — opaque to callers */
     NSInteger  _index;
     NSSize     _pointSize;     /* Page size in PDF points (1 pt = 1/72 in) */
+    NSString  *_documentKey;   /* Owning document's file path (for cache scoping) */
 }
 
 @property (nonatomic, readonly) NSInteger index;
 @property (nonatomic, readonly) NSSize pointSize;
+
+/**
+ * Identifier of the owning document (its file path), set by PDFDocument
+ * when the page is vended. Used to scope cache keys so that pages from
+ * different documents never collide. May be nil for unowned pages.
+ */
+@property (nonatomic, copy) NSString *documentKey;
 
 /**
  * Renders the page to an NSImage scaled so that the page width

@@ -199,6 +199,7 @@ NSStringFromGCharTransfer(gchar *str)
     g_object_unref(popplerPage);   /* PDFPage retained its own ref */
 
     if (page != nil) {
+        page.documentKey = _filePath;   /* scope cache entries to this document */
         [_pages replaceObjectAtIndex:(NSUInteger)index withObject:page];
     }
 
