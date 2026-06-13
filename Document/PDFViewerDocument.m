@@ -96,8 +96,6 @@
     return YES;
 }
 
-/* Use the NEXTSPACE file panel for "Save As", matching the desktop. The
- * actual write is done by -writeToFile:ofType: (which copies the PDF). */
 - (void)saveDocumentAs:(id)sender
 {
     NXTSavePanel *panel = [NXTSavePanel savePanel];
