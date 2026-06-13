@@ -15,6 +15,8 @@
 #import "../Panels/InfoPanel.h"
 #import "../Panels/FontsInfoPanel.h"
 
+#import <DesktopKit/NXTOpenPanel.h>
+
 @implementation PDFViewerController
 
 - (Class)documentClassForType:(NSString *)typeName
@@ -28,6 +30,24 @@
 - (NSString *)defaultType
 {
     return @"PDF Document";
+}
+
+/* Use the NEXTSPACE file panel for opening, matching the desktop's look. */
+- (void)openDocument:(id)sender
+{
+    NXTOpenPanel *panel = [NXTOpenPanel openPanel];
+    [panel setTitle:@"Open"];
+    [panel setCanChooseFiles:YES];
+    [panel setCanChooseDirectories:NO];
+    [panel setAllowsMultipleSelection:YES];
+
+    if ([panel runModalForTypes:@[@"pdf", @"PDF"]] != NSOKButton) {
+        return;
+    }
+
+    for (NSString *path in [panel filenames]) {
+        [self openDocumentWithContentsOfFile:path display:YES];
+    }
 }
 
 - (void)applicationDidFinishLaunching:(NSNotification *)notification

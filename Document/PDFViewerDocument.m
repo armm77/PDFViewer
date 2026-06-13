@@ -12,6 +12,7 @@
 #import "../PDF/PDFDocument.h"
 #import "../PDF/PDFPageCache.h"
 #import <Foundation/NSTask.h>
+#import <DesktopKit/NXTSavePanel.h>
 
 @interface PDFViewerDocument ()
 - (void)_showAndLoadWindow;
@@ -93,6 +94,37 @@
         return NO;
     }
     return YES;
+}
+
+/* Use the NEXTSPACE file panel for "Save As", matching the desktop. The
+ * actual write is done by -writeToFile:ofType: (which copies the PDF). */
+- (void)saveDocumentAs:(id)sender
+{
+    NXTSavePanel *panel = [NXTSavePanel savePanel];
+    [panel setTitle:@"Save As"];
+    [panel setRequiredFileType:@"pdf"];
+
+    NSString *current = [self fileName];
+    NSString *dir     = (current != nil)
+                      ? [current stringByDeletingLastPathComponent]
+                      : NSHomeDirectory();
+    NSString *name    = (current != nil)
+                      ? [current lastPathComponent]
+                      : @"Document.pdf";
+
+    if ([panel runModalForDirectory:dir file:name] != NSOKButton) {
+        return;
+    }
+
+    NSString *dest = [panel filename];
+    if (dest == nil || [dest length] == 0) {
+        return;
+    }
+
+    if ([self writeToFile:dest ofType:@"PDF Document"]) {
+        [self setFileName:dest];
+        [self setFileType:@"PDF Document"];
+    }
 }
 
 - (IBAction)revertDocumentToSaved:(id)sender

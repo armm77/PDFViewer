@@ -9,16 +9,22 @@ A PDF document viewer for [NEXTSPACE](https://github.com/trunkmaster/nextspace),
 ## Features
 
 - Open and display multi-page PDF documents
+- Opens via double-click through PDF file-type association (with a custom document icon)
+- Uses the NEXTSPACE file panels (`NXTOpenPanel` / `NXTSavePanel`) for Open and Save As
+- Documents open showing the whole first page (**Fit Page**), with the window
+  auto-sized to the page's aspect ratio at ~93% of the available screen height;
+  the window position is remembered between sessions
 - Two display modes:
   - **Single Page** — one centered page with horizontal and vertical scrolling
   - **Continuous** — all pages in a continuous vertical scroll
 - Navigation via toolbar buttons, page number field, and keyboard shortcuts
-- Zoom with predefined levels (50% – 250%)
-- Collapsible thumbnail sidebar
+- Zoom with predefined levels (50% – 250%) plus **Fit Width** and **Fit Page**
+- Collapsible thumbnail sidebar (the window widens to show it, so the document is never squeezed)
 - Full-text search with result highlighting and next/previous navigation (Find panel)
 - Document metadata panel (Info panel)
 - Document fonts panel (Fonts Info panel) — lists embedded fonts, type and substitution
 - Custom print panel with printer selection and page range (All / Current / From–To)
+- Preferences — 100% scale interpretation, start on the last viewed page, first-time view mode
 - NEXTSPACE/NeXT visual style (`NSNeXTBezelStyle` throughout)
 
 ---
@@ -29,6 +35,7 @@ A PDF document viewer for [NEXTSPACE](https://github.com/trunkmaster/nextspace),
 |---|---|
 | GNUstep-base | 1.28 |
 | GNUstep-gui | 0.29 |
+| NEXTSPACE DesktopKit | provides `NXTOpenPanel` / `NXTSavePanel` |
 | Poppler GLib | 0.86 |
 | GLib | 2.0 |
 | Cairo | 1.14 |
@@ -48,7 +55,7 @@ sudo apt-get install \
     libglib2.0-dev
 ```
 
-### Fedora / RHEL / CentOS Stream
+### Fedora / RHEL
 
 ```bash
 sudo dnf install \
@@ -118,7 +125,8 @@ PDFViewer/
 │   ├── *.tiff                    — toolbar icons
 ├── GNUmakefile
 ├── GNUmakefile.preamble
-└── main.m
+├── PDFViewerInfo.plist          — bundle metadata + PDF document-type association
+└── PDFViewer_main.m
 ```
 
 ---
@@ -192,9 +200,12 @@ and refreshes automatically when the active document changes.
 
 | Key | Type | Default | Description |
 |---|---|---|---|
-| `PDFViewerDefaultZoom` | Float | `1.0` | Default zoom level on open |
-| `PDFPageCacheMaxCostBytes` | Integer | `134217728` (128 MB) | Max image cache size |
-| `PDFViewerViewMode` | Integer | `0` | Last used view mode (0=Single, 1=Continuous) |
+| `PDFPageCacheMaxCostBytes` | Integer | `134217728` (128 MB) | Max rendered-image cache size |
+| `PDFViewerScaleMode` | Integer | `1` | How 100% is interpreted (0 = 1 pt : 1 px, 1 = size on printout) |
+| `PDFViewerRestoreLastPage` | Bool | `YES` | Reopen documents on the last viewed page |
+| `PDFViewerFirstTimeViewMode` | Integer | `0` | View mode for a first-time open (0 = Single Page, 1 = Continuous) |
+| `PDFViewerDocumentState` | Dictionary | — | Per-document last viewed page (path → page) |
+| `PDFViewerWindowOrigin` | String | — | Remembered window position |
 
 ---
 

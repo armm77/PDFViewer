@@ -10,16 +10,22 @@ construido sobre GNUstep y Poppler.
 ## Características
 
 - Apertura y visualización de documentos PDF multipágina
+- Apertura por doble clic mediante asociación de tipo de archivo PDF (con icono de documento propio)
+- Usa los paneles de archivo de NEXTSPACE (`NXTOpenPanel` / `NXTSavePanel`) para Abrir y Guardar como
+- Los documentos abren mostrando la página completa (**Fit Page**), con la ventana
+  ajustada a la relación de aspecto de la página al ~93 % del alto disponible;
+  la posición de la ventana se recuerda entre sesiones
 - Dos modos de visualización:
   - **Single Page** — una página centrada con scroll horizontal y vertical
   - **Continuous** — todas las páginas en scroll continuo vertical
 - Navegación por botones, campo de página y atajos de teclado
-- Zoom con niveles predefinidos (50 % – 250 %)
-- Panel lateral de miniaturas colapsable
+- Zoom con niveles predefinidos (50 % – 250 %) más **Fit Width** y **Fit Page**
+- Panel lateral de miniaturas colapsable (la ventana se ensancha para mostrarlo, sin comprimir el documento)
 - Búsqueda de texto con resaltado y navegación entre resultados (panel Find)
 - Panel de información del documento (metadatos PDF)
 - Panel de fuentes del documento (Fonts Info) — muestra fuentes embebidas, tipo y sustitución
 - Panel de impresión propio con selección de impresora y rango de páginas
+- Preferencias — interpretación del 100 %, iniciar en la última página vista, modo de vista inicial
 - Interfaz con estilo NEXTSPACE/NeXT (`NSNeXTBezelStyle`)
 
 ---
@@ -30,6 +36,7 @@ construido sobre GNUstep y Poppler.
 |---|---|
 | GNUstep-base | 1.28 |
 | GNUstep-gui | 0.29 |
+| NEXTSPACE DesktopKit | provee `NXTOpenPanel` / `NXTSavePanel` |
 | Poppler GLib | 0.86 |
 | GLib | 2.0 |
 | Cairo | 1.14 |
@@ -119,7 +126,8 @@ PDFViewer/
 │   ├── *.tiff                    — iconos de la barra de herramientas
 ├── GNUmakefile
 ├── GNUmakefile.preamble
-└── main.m
+├── PDFViewerInfo.plist          — metadatos del bundle + asociación del tipo PDF
+└── PDFViewer_main.m
 ```
 
 ---
@@ -183,9 +191,12 @@ porque GNUstep no refleja correctamente el default de CUPS.
 
 | Clave | Tipo | Por defecto | Descripción |
 |---|---|---|---|
-| `PDFViewerDefaultZoom` | Float | `1.0` | Zoom inicial al abrir |
-| `PDFPageCacheMaxCostBytes` | Integer | `134217728` (128 MB) | Tamaño máximo de caché |
-| `PDFViewerViewMode` | Integer | `0` | Último modo (0=Single, 1=Continuous) |
+| `PDFPageCacheMaxCostBytes` | Integer | `134217728` (128 MB) | Tamaño máximo de caché de imágenes |
+| `PDFViewerScaleMode` | Integer | `1` | Interpretación del 100 % (0 = 1 pt : 1 px, 1 = tamaño de impresión) |
+| `PDFViewerRestoreLastPage` | Bool | `YES` | Reabrir el documento en la última página vista |
+| `PDFViewerFirstTimeViewMode` | Integer | `0` | Modo de vista en la primera apertura (0 = Single Page, 1 = Continuous) |
+| `PDFViewerDocumentState` | Dictionary | — | Última página vista por documento (ruta → página) |
+| `PDFViewerWindowOrigin` | String | — | Posición de ventana recordada |
 
 ---
 
