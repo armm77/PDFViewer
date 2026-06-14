@@ -46,6 +46,14 @@ static const CGFloat kSidebarWidth = 120.0;
  *  application icons). */
 static const CGFloat kWindowHeightFraction = 0.93;
 
+/** Toolbar height used ONLY as a fallback before the nib's navbar is
+ *  available; the real height is read from the navbar at runtime. */
+static const CGFloat kDefaultNavbarHeight = 38.0;
+
+/** Minimum usable page area below the toolbar; the window's minimum size is
+ *  derived from this plus the actual toolbar dimensions (no fixed window size). */
+static const CGFloat kMinPageAreaHeight = 200.0;
+
 /** NSUserDefaults key: maps a PDF file path → @{ @"page": n } so
  *  "Start on the last viewed page" can restore the last position. */
 static NSString *const kDocumentStateKey = @"PDFViewerDocumentState";
@@ -68,6 +76,7 @@ static NSString *const kWindowOriginKey = @"PDFViewerWindowOrigin";
 - (void)_selectZoomPopupForFactor:(CGFloat)factor;
 - (void)_selectZoomPopupForMode:(PDFZoomMode)mode;
 - (void)_sizeWindowToPage;
+- (CGFloat)_navbarHeight;
 - (void)_adjustWindowForThumbnails:(BOOL)showing;
 - (void)_runSearchForQuery:(NSString *)query;
 - (void)_applySearchResults;
@@ -155,6 +164,13 @@ static NSString *const kWindowOriginKey = @"PDFViewerWindowOrigin";
         NSLog(@"[WindowController] ERROR: Could not load Document.gorm");
     }
 
+    /* If the panel is marked "Visible At Launch" in GORM, loading the nib
+     * orders it on-screen at its design position. Hide it now — while still
+     * in -init, before the run loop draws anything — so it doesn't flash
+     * there before -_showAndLoadWindow sizes it and shows it in its final
+     * (saved) position. */
+    [[self window] orderOut:nil];
+
     return self;
 }
 
@@ -169,9 +185,13 @@ static NSString *const kWindowOriginKey = @"PDFViewerWindowOrigin";
     if (nibWindow != nil && nibWindow != [self window]) {
         [self setWindow:nibWindow];
         [nibWindow setDelegate:(id)self];
-        [nibWindow setMinSize:NSMakeSize(400.0, 300.0)];
-        /* No frame autosave: the window is sized to the page on open
-         * (see -_sizeWindowToPage), Preview-style. */
+        /* Minimum size derived from the toolbar (so it never clips) plus a
+         * minimum visible page area — no arbitrary fixed window size. The
+         * open size itself comes from -_sizeWindowToPage (% height,
+         * proportional width). */
+        CGFloat minW = [_navbar frame].size.width;
+        CGFloat minH = [self _navbarHeight] + kMinPageAreaHeight;
+        [nibWindow setMinSize:NSMakeSize(minW, minH)];
     }
 
     [self _buildUI];
@@ -220,7 +240,7 @@ static NSString *const kWindowOriginKey = @"PDFViewerWindowOrigin";
     NSRect docFrame = (_documentContainer != nil)
         ? [_documentContainer frame]
         : NSMakeRect(0, 0, [content bounds].size.width,
-                           [content bounds].size.height - 38.0);
+                           [content bounds].size.height - [self _navbarHeight]);
 
     if (_documentContainer != nil) {
         [_documentContainer removeFromSuperview];
@@ -321,8 +341,9 @@ static NSString *const kWindowOriginKey = @"PDFViewerWindowOrigin";
         _didInitialLoad = YES;
 
         /* Size the window to the page's aspect ratio at ~80% of the screen
-         * height (Preview-style), then fit the page into it. The
-         * window is already on-screen, so chrome metrics are valid. */
+         * height (Preview-style), then fit the page into it. This runs while
+         * the window is still hidden; the navbar chrome metrics come from the
+         * loaded nib, so they are valid even before the window is shown. */
         [self _sizeWindowToPage];
         _zoomMode   = PDFZoomModeFitPage;
         _zoomFactor = [self _fitPageZoomFactor];
@@ -951,7 +972,7 @@ static NSString *const kWindowOriginKey = @"PDFViewerWindowOrigin";
     CGFloat  fullHeight = bounds.size.height;
 
     /* ── NavBar NSBox: centered horizontally, 2px from top ── */
-    CGFloat navBottom = fullHeight - 36.0;   /* fallback if _navbar is nil */
+    CGFloat navBottom = fullHeight - [self _navbarHeight] - 2.0;   /* fallback if _navbar is nil */
     if (_navbar != nil) {
         CGFloat navW = [_navbar frame].size.width;
         CGFloat navH = [_navbar frame].size.height;
@@ -1181,6 +1202,11 @@ static NSString *const kWindowOriginKey = @"PDFViewerWindowOrigin";
     }
 }
 
+- (CGFloat)_navbarHeight
+{
+    return (_navbar != nil) ? [_navbar frame].size.height : kDefaultNavbarHeight;
+}
+
 /**
  * Sizes the document window to the first page's aspect ratio at ~80% of
  * the available screen height (excluding menu bar and dock, and leaving
@@ -1202,8 +1228,9 @@ static NSString *const kWindowOriginKey = @"PDFViewerWindowOrigin";
     if (screen == nil) return;
     NSRect visible = [screen visibleFrame];
 
-    /* Height of the toolbar strip sitting above the page area. */
-    const CGFloat navbarH = 38.0;
+    /* Height of the toolbar strip sitting above the page area (read from the
+     * actual navbar, not a fixed value). */
+    CGFloat navbarH = [self _navbarHeight];
 
     /* Content height when the frame uses kWindowHeightFraction of the
      * visible height, leaving room at the bottom for minimised apps. */

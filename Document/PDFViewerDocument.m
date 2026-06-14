@@ -35,7 +35,18 @@
 {
     WindowController *wc = [[WindowController alloc] initForDocument:self];
     [self addWindowController:wc];
+}
 
+/* The open flow calls -showWindows right after -makeWindowControllers. The
+ * default implementation orders the window on-screen immediately, at the nib's
+ * design frame — before it has been sized — which is what caused the visible
+ * jump. Instead we defer the show by one run-loop cycle; -_showAndLoadWindow
+ * then sizes the (still hidden) window and only then orders it front, so it
+ * appears directly at its final/saved frame. We intentionally do NOT call
+ * [super showWindows]. Running the load on the deferred cycle (rather than
+ * synchronously here) also keeps the responder chain and text layout valid. */
+- (void)showWindows
+{
     [self performSelector:@selector(_showAndLoadWindow)
                withObject:nil
                afterDelay:0.0];
@@ -44,8 +55,8 @@
 - (void)_showAndLoadWindow
 {
     WindowController *wc = (WindowController *)[[self windowControllers] firstObject];
-    [wc showWindow:self];
-    [wc reloadDocument];
+    [wc reloadDocument];   /* sizes + positions the window while it is hidden */
+    [wc showWindow:self];  /* order it on-screen, already at the right frame */
 }
 
 - (NSString *)displayName
@@ -96,6 +107,8 @@
     return YES;
 }
 
+/* Use the NEXTSPACE file panel for "Save As", matching the desktop. The
+ * actual write is done by -writeToFile:ofType: (which copies the PDF). */
 - (void)saveDocumentAs:(id)sender
 {
     NXTSavePanel *panel = [NXTSavePanel savePanel];
