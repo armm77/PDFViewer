@@ -45,6 +45,16 @@ typedef NS_ENUM(NSInteger, PDFViewMode) {
     BOOL        _thumbnailsVisible;
     PDFViewMode _viewMode;
 
+    /* Thumbnail sidebar show/hide animation. The window is resized only ONCE
+     * (it never animates), and the document stays anchored to the right at a
+     * fixed width; only the thumbnail panel slides in/out from the left, so
+     * just the panel's strip is redrawn each frame — no flicker. */
+    BOOL            _thumbnailAnimating;
+    CGFloat         _thumbSlideProgress;   /* 0 = panel hidden (left), 1 = fully shown */
+    NSTimer        *_thumbAnimTimer;
+    NSTimeInterval  _animStartTime;
+    BOOL            _animShowing;
+
     NSArray    *_searchResults;
     NSInteger   _searchIndex;
 

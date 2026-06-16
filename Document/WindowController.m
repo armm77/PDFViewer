@@ -54,6 +54,10 @@ static const CGFloat kDefaultNavbarHeight = 38.0;
  *  derived from this plus the actual toolbar dimensions (no fixed window size). */
 static const CGFloat kMinPageAreaHeight = 200.0;
 
+/** Thumbnail sidebar slide animation timing. */
+static const NSTimeInterval kThumbAnimDuration = 0.18;
+static const NSTimeInterval kThumbAnimInterval = 1.0 / 60.0;
+
 /** NSUserDefaults key: maps a PDF file path → @{ @"page": n } so
  *  "Start on the last viewed page" can restore the last position. */
 static NSString *const kDocumentStateKey = @"PDFViewerDocumentState";
@@ -77,7 +81,8 @@ static NSString *const kWindowOriginKey = @"PDFViewerWindowOrigin";
 - (void)_selectZoomPopupForMode:(PDFZoomMode)mode;
 - (void)_sizeWindowToPage;
 - (CGFloat)_navbarHeight;
-- (void)_adjustWindowForThumbnails:(BOOL)showing;
+- (NSRect)_thumbnailTargetFrame:(BOOL)showing;
+- (void)_thumbnailAnimationTick:(NSTimer *)timer;
 - (void)_runSearchForQuery:(NSString *)query;
 - (void)_applySearchResults;
 - (void)_scrollViewDidScroll:(NSNotification *)note;
@@ -780,21 +785,84 @@ static NSString *const kWindowOriginKey = @"PDFViewerWindowOrigin";
 
 - (IBAction)toggleThumbnails:(id)sender
 {
-    _thumbnailsVisible = !_thumbnailsVisible;
+    /* Ignore toggles while a slide is in progress. */
+    if (_thumbnailAnimating) return;
 
-    if (_thumbnailsVisible) {
+    BOOL showing = !_thumbnailsVisible;
+    _animShowing = showing;
+
+    if (showing) {
         [_thumbnailView setHidden:NO];
         [_thumbnailView reloadWithDocument:_pdfDocument];
         [_thumbnailView selectPageAtIndex:_currentPage];
+
+        _thumbnailsVisible  = YES;
+        _thumbnailAnimating = YES;
+        _thumbSlideProgress = 0.0;     /* panel starts off-screen to the left */
+
+        /* Grow the window ONCE (display:NO so the intermediate auto-resized
+         * layout is never drawn). -windowDidResize: lays the document out at
+         * its final position first; then we draw that corrected state once. */
+        NSWindow *win = [self window];
+        [win setFrame:[self _thumbnailTargetFrame:YES] display:NO];
+        [[win contentView] displayIfNeeded];
     } else {
-        [_thumbnailView setHidden:YES];
+        /* Slide the panel out first; the window is shrunk once it's gone. */
+        _thumbnailAnimating = YES;
+        _thumbSlideProgress = 1.0;     /* starts fully shown */
+        /* _thumbnailsVisible stays YES during the slide-out. */
     }
 
-    /* Grow the window by the sidebar width so the thumbnails don't take
-     * space from the document area (and shrink it back when hiding). */
-    [self _adjustWindowForThumbnails:_thumbnailsVisible];
+    _animStartTime = [NSDate timeIntervalSinceReferenceDate];
+    _thumbAnimTimer =
+        [NSTimer scheduledTimerWithTimeInterval:kThumbAnimInterval
+                                         target:self
+                                       selector:@selector(_thumbnailAnimationTick:)
+                                       userInfo:nil
+                                        repeats:YES];
+}
 
-    [self _layoutSubviews];
+/* One step of the panel slide. Only the thumbnail view moves; the document and
+ * the window are untouched, so just the panel's strip is repainted. */
+- (void)_thumbnailAnimationTick:(NSTimer *)timer
+{
+    NSWindow      *win     = [self window];
+    NSTimeInterval elapsed = [NSDate timeIntervalSinceReferenceDate] - _animStartTime;
+    CGFloat        p       = (kThumbAnimDuration > 0.0)
+                           ? (elapsed / kThumbAnimDuration) : 1.0;
+    if (p > 1.0) p = 1.0;
+
+    /* Ease in-out (quad). */
+    CGFloat e = (p < 0.5) ? (2.0 * p * p)
+                          : (1.0 - ((-2.0 * p + 2.0) * (-2.0 * p + 2.0)) / 2.0);
+    _thumbSlideProgress = _animShowing ? e : (1.0 - e);
+
+    CGFloat sideW  = kSidebarWidth;
+    CGFloat bodyH  = [_scrollView frame].size.height;
+    CGFloat thumbX = -(1.0 - _thumbSlideProgress) * sideW;
+    [_thumbnailView setFrame:NSMakeRect(thumbX, 0, sideW, bodyH)];
+    [[win contentView] displayIfNeeded];   /* repaints only the panel strip */
+
+    if (p >= 1.0) {
+        [timer invalidate];
+        _thumbAnimTimer     = nil;
+        _thumbnailAnimating = NO;
+
+        if (!_animShowing) {
+            /* Panel fully out → hide it and shrink the window ONCE. */
+            _thumbnailsVisible = NO;
+            [_thumbnailView setHidden:YES];
+            [win setFrame:[self _thumbnailTargetFrame:NO] display:NO];
+        }
+
+        /* Settle the final layout and recompute Fit Width / Fit Page for the
+         * final document area, then draw once. This fixes the page losing its
+         * fit / being slightly off-centre after the toggle. */
+        [self _layoutSubviews];
+        [self _applyFitZoom];
+        [[win contentView] setNeedsDisplay:YES];
+        [[win contentView] displayIfNeeded];
+    }
 }
 
 /* ── Menu validation ── */
@@ -994,14 +1062,21 @@ static NSString *const kWindowOriginKey = @"PDFViewerWindowOrigin";
     /* ── Body height: from y=0 to just below the separator ── */
     CGFloat bodyH = MAX(sepY, 0.0);
 
-    if (_thumbnailsVisible && _thumbnailView != nil) {
-        CGFloat sideW   = MIN(kSidebarWidth, fullWidth);
-        CGFloat scrollW = MAX(fullWidth - sideW, 0.0);
+    if ((_thumbnailsVisible || _thumbnailAnimating) && _thumbnailView != nil) {
+        CGFloat sideW = MIN(kSidebarWidth, fullWidth);
+        CGFloat docW  = MAX(fullWidth - sideW, 0.0);
 
-        [_thumbnailView setFrame:NSMakeRect(0, 0, sideW, bodyH)];
+        /* The document occupies the right region at a fixed width. During the
+         * slide ONLY the thumbnail panel moves (its left edge travels between
+         * -sideW and 0), so the document and the rest of the window are never
+         * redrawn — that's what avoids the flicker. */
+        CGFloat shown  = _thumbnailAnimating ? _thumbSlideProgress : 1.0;
+        CGFloat thumbX = -(1.0 - shown) * sideW;
+
+        [_thumbnailView setFrame:NSMakeRect(thumbX, 0, sideW, bodyH)];
         [_thumbnailView setHidden:NO];
 
-        [_scrollView setFrame:NSMakeRect(sideW, 0, scrollW, bodyH)];
+        [_scrollView setFrame:NSMakeRect(sideW, 0, docW, bodyH)];
     } else {
         if (_thumbnailView != nil) {
             [_thumbnailView setHidden:YES];
@@ -1011,21 +1086,27 @@ static NSString *const kWindowOriginKey = @"PDFViewerWindowOrigin";
 
     [_scrollView setAutoresizingMask:NSViewWidthSizable | NSViewHeightSizable];
 
-    /* Re-center / re-layout the document for the new scroll view size */
-    if (_viewMode == PDFViewModeSinglePage) {
-        [self _centerPageView];
-    } else {
-        /* Continuous mode: reload so pages re-center horizontally
-         * within the new scroll view width */
-        [_continuousView loadDocument:_pdfDocument zoomFactor:_zoomFactor];
-        [_continuousView scrollToPageIndex:_currentPage];
+    /* During the sidebar slide the document size is unchanged (frozen width),
+     * so skip the expensive re-center / continuous reload on every step. */
+    if (!_thumbnailAnimating) {
+        /* Re-center / re-layout the document for the new scroll view size */
+        if (_viewMode == PDFViewModeSinglePage) {
+            [self _centerPageView];
+        } else {
+            /* Continuous mode: reload so pages re-center horizontally
+             * within the new scroll view width */
+            [_continuousView loadDocument:_pdfDocument zoomFactor:_zoomFactor];
+            [_continuousView scrollToPageIndex:_currentPage];
+        }
     }
 }
 
 - (void)windowDidResize:(NSNotification *)notification
 {
     [self _layoutSubviews];   /* repositions navbar, scrollView, thumbnails, centers page */
-    [self _applyFitZoom];     /* recalculates zoom if in Fit Width / Fit Page mode */
+    if (!_thumbnailAnimating) {
+        [self _applyFitZoom];  /* recalculates zoom if in Fit Width / Fit Page mode */
+    }
 }
 
 - (void)windowDidBecomeKey:(NSNotification *)notification
@@ -1273,16 +1354,13 @@ static NSString *const kWindowOriginKey = @"PDFViewerWindowOrigin";
 }
 
 /**
- * Widens the window by the sidebar width when the thumbnail panel is shown
- * (and narrows it back when hidden), so the document area keeps its width
- * instead of being squeezed by the sidebar. The window grows toward the
- * left — where the sidebar sits — so the document stays put on screen.
+ * Computes the window frame to use when the thumbnail panel is shown (grown by
+ * the sidebar width, toward the left so the document stays put) or hidden
+ * (shrunk back), clamped to the visible screen area. Does not move the window.
  */
-- (void)_adjustWindowForThumbnails:(BOOL)showing
+- (NSRect)_thumbnailTargetFrame:(BOOL)showing
 {
     NSWindow *win = [self window];
-    if (win == nil) return;
-
     NSScreen *screen = [win screen];
     if (screen == nil) screen = [NSScreen mainScreen];
     NSRect visible = (screen != nil) ? [screen visibleFrame] : [win frame];
@@ -1294,7 +1372,6 @@ static NSString *const kWindowOriginKey = @"PDFViewerWindowOrigin";
         frame.origin.x   -= delta;   /* grow toward the left (where the sidebar is) */
         frame.size.width += delta;
 
-        /* Keep the window within the visible area. */
         if (frame.origin.x < visible.origin.x) {
             frame.origin.x = visible.origin.x;
         }
@@ -1310,8 +1387,7 @@ static NSString *const kWindowOriginKey = @"PDFViewerWindowOrigin";
             frame.size.width = minW;
         }
     }
-
-    [win setFrame:frame display:YES];
+    return frame;
 }
 
 - (void)_scrollViewDidScroll:(NSNotification *)note
@@ -1420,6 +1496,11 @@ static NSString *const kWindowOriginKey = @"PDFViewerWindowOrigin";
 
 - (void)windowWillClose:(NSNotification *)notification
 {
+    if (_thumbAnimTimer != nil) {
+        [_thumbAnimTimer invalidate];
+        _thumbAnimTimer     = nil;
+        _thumbnailAnimating = NO;
+    }
     [self _saveDocumentState];
     [self _saveWindowOrigin];
     [[NSUserDefaults standardUserDefaults] synchronize];
