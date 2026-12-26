@@ -1,6 +1,6 @@
 /*
     Project: PDFViewer
-    Copyright (C) 2026 Andres Morales
+    Copyright (C) 2020-2026 Andres Morales
 
     This program is free software; you can redistribute it and/or modify
     it under the terms of the GNU General Public License as published by
@@ -8,7 +8,8 @@
     (at your option) any later version.
 */
 #import "PDFPageView.h"
-#import "../Application/PDFViewerController.h"
+#import "PDFViewerKeys.h"
+#import "PDFViewerMarks.h"
 
 @implementation CenteredClipView
 
@@ -43,25 +44,6 @@
 - (BOOL)isFlipped { return YES; }
 
 @end
-
-/* Highlight colors */
-static NSColor *HighlightColor(void)
-{
-    /* Semi-transparent yellow — search matches */
-    return [NSColor colorWithDeviceRed:1.0 green:0.9 blue:0.0 alpha:0.40];
-}
-
-static NSColor *ActiveHighlightColor(void)
-{
-    /* Semi-transparent orange — current match */
-    return [NSColor colorWithDeviceRed:1.0 green:0.55 blue:0.0 alpha:0.55];
-}
-
-static NSColor *SelectionColor(void)
-{
-    /* Semi-transparent blue — text selection drag */
-    return [NSColor colorWithDeviceRed:0.20 green:0.50 blue:1.0 alpha:0.30];
-}
 
 @implementation PDFPageView
 
@@ -129,6 +111,19 @@ static NSColor *SelectionColor(void)
     [self setNeedsDisplay:YES];
 }
 
+- (NSRect)selectionRect { return _selectionRect; }
+
+- (void)setSelectionRect:(NSRect)rect
+{
+    _selectionRect = rect;
+    [self setNeedsDisplay:YES];
+}
+
+- (void)scrollSelectionToVisible
+{
+    [self scrollRectToVisible:NSInsetRect(_selectionRect, -20.0, -20.0)];
+}
+
 /* ── NSView overrides ── */
 
 - (BOOL)isFlipped  { return YES; }
@@ -137,62 +132,7 @@ static NSColor *SelectionColor(void)
 
 - (void)keyDown:(NSEvent *)event
 {
-    NSUInteger flags    = [event modifierFlags] &
-                          (NSCommandKeyMask | NSShiftKeyMask |
-                           NSControlKeyMask | NSAlternateKeyMask);
-    NSString  *chars    = [event charactersIgnoringModifiers];
-    unichar    ch       = ([chars length] > 0) ? [chars characterAtIndex:0] : 0;
-    unsigned short code = [event keyCode];
-
-    BOOL handled = YES;
-
-    /* ── Navigation ── */
-    if (flags == 0) {
-        switch (ch) {
-            case NSLeftArrowFunctionKey:
-            case NSUpArrowFunctionKey:
-                [NSApp sendAction:@selector(goToPreviousPage:) to:nil from:self];
-                break;
-            case NSRightArrowFunctionKey:
-            case NSDownArrowFunctionKey:
-                [NSApp sendAction:@selector(goToNextPage:) to:nil from:self];
-                break;
-            case NSPageUpFunctionKey:
-                [NSApp sendAction:@selector(goToPreviousPage:) to:nil from:self];
-                break;
-            case NSPageDownFunctionKey:
-                [NSApp sendAction:@selector(goToNextPage:) to:nil from:self];
-                break;
-            case NSHomeFunctionKey:
-                [NSApp sendAction:@selector(goToFirstPage:) to:nil from:self];
-                break;
-            case NSEndFunctionKey:
-                [NSApp sendAction:@selector(goToLastPage:) to:nil from:self];
-                break;
-            default:
-                handled = NO;
-                break;
-        }
-    }
-    /* ── Zoom — Cmd + / Cmd - / Cmd 0 ── */
-    else if (flags == NSCommandKeyMask) {
-        id controller = [NSDocumentController sharedDocumentController];
-        if (code == 24) {
-            [controller zoomIn:self];
-        } else if (code == 27) {
-            [controller zoomOut:self];
-        } else if (code == 29) {
-            [controller zoomReset:self];
-        } else {
-            handled = NO;
-        }
-    } else {
-        handled = NO;
-    }
-
-    if (!handled) {
-        [super keyDown:event];
-    }
+    if (!PDFViewerHandleKey(event, self)) [super keyDown:event];
 }
 
 - (void)drawRect:(NSRect)dirtyRect
@@ -220,25 +160,13 @@ static NSColor *SelectionColor(void)
         for (NSInteger i = 0; i < count; i++) {
             NSRect r = [[_highlights objectAtIndex:(NSUInteger)i] rectValue];
 
-            if (i == _activeHighlightIndex) {
-                [ActiveHighlightColor() setFill];
-            } else {
-                [HighlightColor() setFill];
-            }
-
-            NSRectFillUsingOperation(r, NSCompositeSourceOver);
+            PDFViewerMarkMatch(r, i == _activeHighlightIndex);
         }
     }
 
     /* 4. Text selection overlay */
     if (!NSIsEmptyRect(_selectionRect)) {
-        [SelectionColor() setFill];
-        NSRectFillUsingOperation(_selectionRect, NSCompositeSourceOver);
-
-        /* Thin border around selection */
-        [[NSColor colorWithDeviceRed:0.20 green:0.50 blue:1.0 alpha:0.70]
-            setStroke];
-        NSFrameRect(_selectionRect);
+        PDFViewerMarkSelection(_selectionRect);
     }
 }
 
@@ -266,13 +194,7 @@ static NSColor *SelectionColor(void)
 
     NSPoint loc = [self convertPoint:[event locationInWindow] fromView:nil];
 
-    /* Build a normalized rect from drag start to current position */
-    CGFloat x = MIN(_dragStart.x, loc.x);
-    CGFloat y = MIN(_dragStart.y, loc.y);
-    CGFloat w = fabs(loc.x - _dragStart.x);
-    CGFloat h = fabs(loc.y - _dragStart.y);
-
-    _selectionRect = NSMakeRect(x, y, w, h);
+    _selectionRect = PDFViewerRectBetween(_dragStart, loc);
     [self setNeedsDisplay:YES];
 }
 
@@ -284,27 +206,10 @@ static NSColor *SelectionColor(void)
 
     _isDragging = NO;
 
-    /* Ignore tiny accidental drags (< 4 px in either dimension) */
-    if (_selectionRect.size.width < 4.0 ||
-        _selectionRect.size.height < 4.0) {
+    if (PDFViewerIsClick(_selectionRect)) {
         _selectionRect = NSZeroRect;
-        [self setNeedsDisplay:YES];
-        return;
     }
-
-    if (_delegate != nil &&
-        [_delegate respondsToSelector:@selector(pageView:didSelectRect:)]) {
-        [_delegate pageView:self didSelectRect:_selectionRect];
-    }
-
     [self setNeedsDisplay:YES];
-}
-
-/* ── Copy via Edit menu ── */
-
-- (IBAction)copy:(id)sender
-{
-    [NSApp sendAction:@selector(copySelectedText:) to:nil from:self];
 }
 
 @end

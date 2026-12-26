@@ -1,6 +1,6 @@
 /*
     Project: PDFViewer
-    Copyright (C) 2026 Andres Morales
+    Copyright (C) 2020-2026 Andres Morales
 
     This program is free software; you can redistribute it and/or modify
     it under the terms of the GNU General Public License as published by
@@ -31,6 +31,7 @@
     NSTableView         *_tableView;
     PDFDocument         *_document;
     NSInteger            _selectedIndex;
+    BOOL                 _followingDocument;  /* the selection is not the user's */
 }
 
 @property (nonatomic, weak) id<ThumbnailViewDelegate> delegate;

@@ -1,6 +1,6 @@
 /*
     Project: PDFViewer
-    Copyright (C) 2026 Andres Morales
+    Copyright (C) 2020-2026 Andres Morales
 
     This program is free software; you can redistribute it and/or modify
     it under the terms of the GNU General Public License as published by
@@ -71,19 +71,6 @@ static NSString *const kScalePrintTitle = @"Size on screen = printout";
                       object:nil];
 
     [self close];
-}
-
-- (IBAction)resetToDefaults:(id)sender
-{
-    NSUserDefaults *defaults = [NSUserDefaults standardUserDefaults];
-    [defaults setInteger:PDFViewerScaleModePrintSize forKey:PDFViewerScaleModeKey];
-    [defaults setBool:YES forKey:PDFViewerRestoreLastPageKey];
-    [defaults setInteger:0 forKey:PDFViewerFirstTimeViewModeKey];
-    [defaults synchronize];
-    [[NSNotificationCenter defaultCenter]
-        postNotificationName:PDFViewerPreferencesDidChangeNotification
-                      object:nil];
-    [self _loadCurrentValues];
 }
 
 /* ── Private ── */

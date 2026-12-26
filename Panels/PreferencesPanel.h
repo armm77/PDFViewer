@@ -1,6 +1,6 @@
 /*
     Project: PDFViewer
-    Copyright (C) 2026 Andres Morales
+    Copyright (C) 2020-2026 Andres Morales
 
     This program is free software; you can redistribute it and/or modify
     it under the terms of the GNU General Public License as published by
@@ -45,6 +45,5 @@
 - (IBAction)restoreLastPageChanged:(id)sender;
 - (IBAction)firstTimeViewModeChanged:(id)sender;
 - (IBAction)applyPreferences:(id)sender;
-- (IBAction)resetToDefaults:(id)sender;
 
 @end

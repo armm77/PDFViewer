@@ -12,9 +12,9 @@ construido sobre GNUstep y Poppler.
 - Apertura y visualización de documentos PDF multipágina
 - Apertura por doble clic mediante asociación de tipo de archivo PDF (con icono de documento propio)
 - Usa los paneles de archivo de NEXTSPACE (`NXTOpenPanel` / `NXTSavePanel`) para Abrir y Guardar como
-- Los documentos abren mostrando la página completa (**Fit Page**), con la ventana
-  ajustada a la relación de aspecto de la página al ~93 % del alto disponible;
-  la posición de la ventana se recuerda entre sesiones
+- La primera vez, los documentos abren mostrando la página completa (**Fit Page**), con la
+  ventana ajustada a la relación de aspecto de la página al ~93 % del alto disponible;
+  el zoom, las miniaturas y la posición de la ventana se recuerdan entre sesiones
 - Dos modos de visualización:
   - **Single Page** — una página centrada con scroll horizontal y vertical
   - **Continuous** — todas las páginas en scroll continuo vertical
@@ -22,6 +22,9 @@ construido sobre GNUstep y Poppler.
 - Zoom con niveles predefinidos (50 % – 250 %) más **Fit Width** y **Fit Page**
 - Panel lateral de miniaturas colapsable (la ventana se ensancha para mostrarlo, sin comprimir el documento)
 - Búsqueda de texto con resaltado y navegación entre resultados (panel Find)
+- Selección de texto con el ratón; **Copy**, **Enter Selection** (el texto que se busca) y **Jump To Selection**
+- **Back** y **Forward** por las páginas visitadas, y **Next Window**
+- Documentos protegidos con contraseña
 - Panel de información del documento (metadatos PDF)
 - Panel de fuentes del documento (Fonts Info) — muestra fuentes embebidas, tipo y sustitución
 - Panel de impresión propio con selección de impresora y rango de páginas
@@ -40,6 +43,7 @@ construido sobre GNUstep y Poppler.
 | Poppler GLib | 0.86 |
 | GLib | 2.0 |
 | Cairo | 1.14 |
+| CUPS | opcional, para imprimir |
 | clang | cualquier versión con soporte C99 |
 
 ---
@@ -65,12 +69,28 @@ sudo dnf install \
     glib2-devel
 ```
 
+### FreeBSD
+
+```bash
+sudo pkg install gmake pkgconf poppler-glib cairo glib
+```
+
+Para imprimir hace falta además CUPS. Con `cups-pdf` se añade una impresora que escribe archivos PDF:
+
+```bash
+sudo pkg install cups cups-filters
+sudo sysrc cupsd_enable=YES
+sudo service cupsd start
+```
+
 > GNUstep debe instalarse por separado siguiendo la
 > [guía de compilación de NEXTSPACE](https://github.com/trunkmaster/nextspace).
 
 ---
 
 ## Compilación
+
+### GNU/Linux
 
 Cargar el entorno GNUstep y compilar:
 
@@ -91,6 +111,42 @@ Instalar en el entorno GNUstep:
 make install
 ```
 
+### FreeBSD
+
+Los makefiles necesitan GNU make, que se llama `gmake`; el `make` del sistema no sirve.
+Desde la carpeta del código, en `sh`, `bash` o `zsh`:
+
+```bash
+. /Developer/Makefiles/GNUstep.sh
+gmake distclean
+gmake
+```
+
+`gmake distclean` solo hace falta la primera vez, o si el código se compiló en otro
+sistema.
+
+Probarlo sin instalarlo:
+
+```bash
+openapp ./PDFViewer.app
+```
+
+Instalarlo en `/Applications`, para todos los usuarios. `sudo` no conserva el entorno de
+GNUstep, por eso se carga de nuevo:
+
+```bash
+sudo sh -c '. /Developer/Makefiles/GNUstep.sh && gmake install'
+```
+
+Quitarlo:
+
+```bash
+sudo sh -c '. /Developer/Makefiles/GNUstep.sh && gmake uninstall'
+```
+
+Si la compilación se detiene con `'poppler/glib/poppler.h' file not found`, falta el
+paquete `poppler-glib`: ver [Instalación de dependencias](#instalación-de-dependencias).
+
 ---
 
 ## Estructura del proyecto
@@ -105,8 +161,11 @@ PDFViewer/
 ├── PDF/
 │   ├── PDFDocument.h/m           — wrapper PopplerDocument; metadatos, fuentes
 │   ├── PDFPage.h/m               — wrapper PopplerPage; renderizado y búsqueda
-│   ├── PDFPageCache.h/m          — caché de imágenes renderizadas (NSCache)
+│   ├── PDFPageCache.h/m          — imágenes de páginas dibujadas, con límite de memoria
 ├── Views/
+│   ├── DocumentScrollView.h/m    — muestra solo las barras que el documento necesita
+│   ├── PDFViewerKeys.h/m         — teclas de página y zoom, comunes a las dos vistas
+│   ├── PDFViewerMarks.h/m        — marcas sobre las páginas (búsqueda, selección), comunes a las dos vistas
 │   ├── PDFPageView.h/m           — vista de una página con selección de texto
 │   ├── PDFContinuousView.h/m     — vista de páginas continuas
 │   ├── ThumbnailView.h/m         — panel lateral de miniaturas
@@ -123,7 +182,7 @@ PDFViewer/
 │   ├── AboutPanel.gorm           — panel Acerca de
 │   ├── Preferences.gorm          — panel de preferencias
 │   ├── PrintPanel.gorm           — panel de impresión
-│   ├── *.tiff                    — iconos de la barra de herramientas
+│   ├── *.tiff                    — iconos de la aplicación y de sus documentos
 ├── GNUmakefile
 ├── GNUmakefile.preamble
 ├── PDFViewerInfo.plist          — metadatos del bundle + asociación del tipo PDF
@@ -134,7 +193,7 @@ PDFViewer/
 
 ## Barra de herramientas
 
-La barra se construye por código en `WindowController._buildUI`:
+La barra está en `Resources/Document.gorm`, donde también están sus iconos:
 
 ```
 [◀◀] [◀] [▶] [▶▶]   [página] de [total]   Zoom: [popup]   [ℹ] [□] [≡] [🔍]
@@ -144,7 +203,7 @@ La barra se construye por código en `WindowController._buildUI`:
 |---|---|---|
 | First / Prev / Next / Last | FirstPage.tiff … | Navegación |
 | Document Info | infoPanel.tiff | `showInfoPanel:` |
-| Single Page | siglePage.tiff | `setSinglePageMode:` |
+| Single Page | singlePage.tiff | `setSinglePageMode:` |
 | Continuous | continuousPage.tiff | `setContinuousMode:` |
 | Find | searchText.tiff | `performFind:` |
 
@@ -183,7 +242,8 @@ Panel propio cargado desde `Resources/PrintPanel.gorm`.
 Tags del NSMatrix: `0` = All pages · `1` = Current page · `2` = Pages from.
 
 La impresora por defecto se obtiene via `lpstat -d` en tiempo de ejecución,
-porque GNUstep no refleja correctamente el default de CUPS.
+porque GNUstep no refleja correctamente el default de CUPS. El trabajo se envía con el
+`lp` de CUPS, que está en `/usr/local/bin` en FreeBSD y en `/usr/bin` en GNU/Linux.
 
 ---
 
@@ -195,12 +255,15 @@ porque GNUstep no refleja correctamente el default de CUPS.
 | `PDFViewerScaleMode` | Integer | `1` | Interpretación del 100 % (0 = 1 pt : 1 px, 1 = tamaño de impresión) |
 | `PDFViewerRestoreLastPage` | Bool | `YES` | Reabrir el documento en la última página vista |
 | `PDFViewerFirstTimeViewMode` | Integer | `0` | Modo de vista en la primera apertura (0 = Single Page, 1 = Continuous) |
-| `PDFViewerDocumentState` | Dictionary | — | Última página vista por documento (ruta → página) |
+| `PDFViewerDocumentState` | Dictionary | — | Última página vista de los 200 documentos cerrados más recientemente |
 | `PDFViewerWindowOrigin` | String | — | Posición de ventana recordada |
+| `PDFViewerThumbnailsVisible` | Bool | `NO` | Si las miniaturas estaban a la vista |
+| `PDFViewerSavedZoomMode` | Integer | `101` | Zoom recordado (0 = nivel fijo, 100 = Fit Width, 101 = Fit Page) |
+| `PDFViewerSavedZoomLevelIndex` | Integer | `2` | Nivel fijo recordado (0 = 50 % … 2 = 100 % … 8 = 250 %) |
 
 ---
 
 ## Licencia
 
-GNU General Public License v2 o posterior.
-Copyright © 2026 Andres Morales.
+GNU General Public License v2 o posterior. Véase `LICENSE`.
+Copyright © 2020-2026 Andres Morales.

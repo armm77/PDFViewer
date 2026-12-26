@@ -1,6 +1,6 @@
 /*
     Project: PDFViewer
-    Copyright (C) 2026 Andres Morales
+    Copyright (C) 2020-2026 Andres Morales
 
     This program is free software; you can redistribute it and/or modify
     it under the terms of the GNU General Public License as published by
@@ -29,14 +29,7 @@
  *  - Mouse drag text selection with a blue overlay.
  *
  * Coordinate system: flipped (Y=0 at top) to match PDF convention.
- *
- * The delegate receives copy and selection-change notifications.
  */
-@protocol PDFPageViewDelegate <NSObject>
-@optional
-- (void)pageView:(id)pageView didSelectRect:(NSRect)rect;
-@end
-
 @interface PDFPageView : NSView
 {
 @private
@@ -48,12 +41,16 @@
     NSPoint         _dragStart;
 }
 
-@property (nonatomic, weak) id<PDFPageViewDelegate> delegate;
 @property (nonatomic, readonly) NSImage *pageImage;
 
 - (void)setPageImage:(NSImage *)image;
 - (void)setHighlights:(NSArray *)highlights activeIndex:(NSInteger)index;
 - (void)scrollActiveHighlightToVisible;
 - (void)clearHighlightsAndSelection;
+
+/** The selected area, in pixels from the top left of the page; empty if none. */
+- (NSRect)selectionRect;
+- (void)setSelectionRect:(NSRect)rect;
+- (void)scrollSelectionToVisible;
 
 @end

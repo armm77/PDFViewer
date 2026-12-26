@@ -1,6 +1,6 @@
 /*
     Project: PDFViewer
-    Copyright (C) 2026 Andres Morales
+    Copyright (C) 2020-2026 Andres Morales
 
     This program is free software; you can redistribute it and/or modify
     it under the terms of the GNU General Public License as published by
@@ -20,8 +20,8 @@
  * All rectangles passed to and returned from this class use the
  * flipped coordinate system of PDFPageView (Y=0 at top, in pixels).
  *
- * Thread safety: -renderAtWidth: may be called from any thread.
- * All other methods must be called from the main thread.
+ * All methods must be called from the main thread: Poppler does not let several
+ * threads use the same document.
  */
 @interface PDFPage : NSObject
 {
@@ -59,6 +59,11 @@
  * The search is case-insensitive.
  */
 - (NSArray *)findText:(NSString *)text zoomFactor:(CGFloat)zoomFactor;
+
+/**
+ * Returns the words under @a selectionRect (flipped view coordinates, pixels,
+ * at the given @a zoomFactor), or nil when there are none.
+ */
 - (NSString *)textInRect:(NSRect)selectionRect zoomFactor:(CGFloat)zoomFactor;
 
 @end

@@ -24,6 +24,9 @@ PDFViewer_OBJC_FILES = \
     Application/PDFViewerController.m \
     Document/PDFViewerDocument.m \
     Document/WindowController.m \
+    Views/DocumentScrollView.m \
+    Views/PDFViewerKeys.m \
+    Views/PDFViewerMarks.m \
     Views/PDFPageView.m \
     Views/PDFContinuousView.m \
     Views/ThumbnailView.m \
@@ -47,14 +50,6 @@ PDFViewer_RESOURCE_FILES = \
     Resources/Preferences.gorm \
     Resources/PrintPanel.gorm \
     Resources/Document.gorm \
-    Resources/FirstPage.tiff \
-    Resources/LastPage.tiff \
-    Resources/NextPage.tiff \
-    Resources/PreviousPage.tiff \
-    Resources/infoPanel.tiff \
-    Resources/siglePage.tiff \
-    Resources/continuousPage.tiff \
-    Resources/searchText.tiff \
     Resources/pdf.tiff \
     Resources/PDFViewer.App.tiff
 

@@ -1,6 +1,6 @@
 /*
     Project: PDFViewer
-    Copyright (C) 2026 Andres Morales
+    Copyright (C) 2020-2026 Andres Morales
 
     This program is free software; you can redistribute it and/or modify
     it under the terms of the GNU General Public License as published by
@@ -12,6 +12,7 @@
 @class AboutPanel;
 @class InfoPanel;
 @class FontsInfoPanel;
+@class PDFViewerDocument;
 @class PreferencesPanel;
 
 @interface PDFViewerController : NSDocumentController <NSApplicationDelegate>
@@ -26,6 +27,9 @@
 
 - (Class)documentClassForType:(NSString *)typeName;
 - (NSString *)defaultType;
+
+/** The document in use, or nil when none is open. */
++ (PDFViewerDocument *)frontDocument;
 
 - (IBAction)showAboutPanel:(id)sender;
 - (IBAction)showInfoPanel:(id)sender;

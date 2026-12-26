@@ -1,6 +1,6 @@
 /*
     Project: PDFViewer
-    Copyright (C) 2026 Andres Morales
+    Copyright (C) 2020-2026 Andres Morales
 
     This program is free software; you can redistribute it and/or modify
     it under the terms of the GNU General Public License as published by
@@ -18,7 +18,7 @@
  *
  * Outlets connected in InfoPanel.gorm:
  *   _fileNameField, _fileSizeField,
- *   _titleField, _authorField, _subjectField,
+ *   _titleField, _authorField, _subjectField, _keywordsField,
  *   _creatorField, _producerField,
  *   _creationDateField, _modificationDateField,
  *   _pageSizeField, _pageCountField
@@ -31,6 +31,7 @@
     IBOutlet NSTextField *_titleField;
     IBOutlet NSTextField *_authorField;
     IBOutlet NSTextField *_subjectField;
+    IBOutlet NSTextField *_keywordsField;
     IBOutlet NSTextField *_creatorField;
     IBOutlet NSTextField *_producerField;
     IBOutlet NSTextField *_creationDateField;

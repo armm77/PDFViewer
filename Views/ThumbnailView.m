@@ -1,6 +1,6 @@
 /*
     Project: PDFViewer
-    Copyright (C) 2026 Andres Morales
+    Copyright (C) 2020-2026 Andres Morales
 
     This program is free software; you can redistribute it and/or modify
     it under the terms of the GNU General Public License as published by
@@ -53,7 +53,15 @@ static const CGFloat kRowHeight    = kRowPadding + kThumbHeight
         kThumbHeight);
 
     NSImage *img = [self image];
-    if (img != nil) {
+    if (img != nil && [img size].width > 0.0 && [img size].height > 0.0) {
+        /* As large as it fits, with its own proportions */
+        NSSize  size  = [img size];
+        CGFloat scale = MIN(kThumbWidth / size.width, kThumbHeight / size.height);
+        size.width  = floor(size.width  * scale);
+        size.height = floor(size.height * scale);
+        imgRect = NSMakeRect(floor(NSMidX(imgRect) - size.width  / 2.0),
+                             floor(NSMidY(imgRect) - size.height / 2.0),
+                             size.width, size.height);
         [[NSColor lightGrayColor] setStroke];
         [NSBezierPath strokeRect:NSInsetRect(imgRect, -1, -1)];
         [img drawInRect:imgRect
@@ -118,8 +126,11 @@ static const CGFloat kRowHeight    = kRowPadding + kThumbHeight
     if (count == 0 || index < 0 || index >= count) return;
 
     _selectedIndex = index;
+    /* This follows the document; only a click of the user must move it. */
+    _followingDocument = YES;
     [_tableView selectRowIndexes:[NSIndexSet indexSetWithIndex:(NSUInteger)index]
             byExtendingSelection:NO];
+    _followingDocument = NO;
     [_tableView scrollRowToVisible:index];
 }
 
@@ -151,16 +162,7 @@ objectValueForTableColumn:(NSTableColumn *)col
     NSImage *thumb = nil;
 
     if (page != nil) {
-        thumb = [[PDFPageCache sharedCache]
-                     cachedImageForPage:page width:kThumbWidth];
-        if (thumb == nil) {
-            thumb = [page renderAtWidth:kThumbWidth];
-            if (thumb != nil) {
-                [[PDFPageCache sharedCache] cacheImage:thumb
-                                               forPage:page
-                                                 width:kThumbWidth];
-            }
-        }
+        thumb = [[PDFPageCache sharedCache] imageForPage:page width:kThumbWidth];
     }
 
     [(ThumbnailCell *)cell setImage:thumb];
@@ -171,6 +173,7 @@ objectValueForTableColumn:(NSTableColumn *)col
     NSInteger sel = [_tableView selectedRow];
     if (sel < 0) return;
     _selectedIndex = sel;
+    if (_followingDocument) return;
     if ([_delegate respondsToSelector:
             @selector(thumbnailView:didSelectPageAtIndex:)]) {
         [_delegate thumbnailView:self didSelectPageAtIndex:sel];
@@ -195,7 +198,7 @@ objectValueForTableColumn:(NSTableColumn *)col
     [_scrollView setAutoresizingMask:NSViewWidthSizable | NSViewHeightSizable];
     [_scrollView setHasVerticalScroller:YES];
     [_scrollView setHasHorizontalScroller:NO];
-    [_scrollView setAutohidesScrollers:YES];
+    /* Not autohidesScrollers: see DocumentScrollView.h */
     [_scrollView setDrawsBackground:YES];
     [_scrollView setBackgroundColor:[NSColor controlBackgroundColor]];
 

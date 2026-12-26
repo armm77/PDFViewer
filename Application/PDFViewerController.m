@@ -1,6 +1,6 @@
 /*
     Project: PDFViewer
-    Copyright (C) 2026 Andres Morales
+    Copyright (C) 2020-2026 Andres Morales
 
     This program is free software; you can redistribute it and/or modify
     it under the terms of the GNU General Public License as published by
@@ -18,6 +18,33 @@
 #import <DesktopKit/NXTOpenPanel.h>
 
 @implementation PDFViewerController
+
+/* The default values are registered here, before anything else runs: a file
+ * given at launch (a double click in Workspace) is opened before
+ * -applicationDidFinishLaunching:, and it needs them already. */
++ (void)initialize
+{
+    if (self != [PDFViewerController class]) return;
+
+    [[NSUserDefaults standardUserDefaults] registerDefaults:@{
+        PDFPageCacheMaxCostDefaultsKey : @(128 * 1024 * 1024),
+        PDFViewerScaleModeKey          : @(PDFViewerScaleModePrintSize),
+        PDFViewerRestoreLastPageKey    : @(YES),
+        PDFViewerFirstTimeViewModeKey  : @(0),   /* 0 = Single Page */
+    }];
+}
+
+/* There is only one: the menu, on being loaded from PDFViewer.gorm, asks for
+ * another, which would know nothing of the open documents. */
+- (instancetype)init
+{
+    static PDFViewerController *only = nil;
+    if (only != nil) return only;
+
+    self = [super init];
+    only = self;
+    return self;
+}
 
 - (Class)documentClassForType:(NSString *)typeName
 {
@@ -61,14 +88,16 @@
     if (icon != nil) {
         [NSApp setApplicationIconImage:icon];
     }
+}
 
-    NSDictionary *defaults = @{
-        PDFPageCacheMaxCostDefaultsKey : @(128 * 1024 * 1024),
-        PDFViewerScaleModeKey          : @(PDFViewerScaleModePrintSize),
-        PDFViewerRestoreLastPageKey    : @(YES),
-        PDFViewerFirstTimeViewModeKey  : @(0),   /* 0 = Single Page */
-    };
-    [[NSUserDefaults standardUserDefaults] registerDefaults:defaults];
+/* Files opened from Workspace. Without this method GNUstep opens them itself
+ * and, when it cannot, shows an empty alert; PDFViewerDocument has already told
+ * the user what happened, or they have cancelled the password. */
+- (BOOL)application:(NSApplication *)sender openFile:(NSString *)path
+{
+    if ([self openDocumentWithContentsOfFile:path display:YES] == nil) return NO;
+    [NSApp activateIgnoringOtherApps:YES];
+    return YES;
 }
 
 - (BOOL)applicationShouldOpenUntitledFile:(NSApplication *)sender
@@ -127,37 +156,32 @@
     [_preferencesPanel makeKeyAndOrderFront:sender];
 }
 
+/** The window of the document in use: the key window or the main one and, when
+ *  they are panels, the document window in front of the others. */
 - (WindowController *)_frontWindowController
 {
-    /* Prefer the key window's document controller first — this is the
-     * document the user is actively interacting with.
-     * Fall back to iterating all documents only when no key window exists
-     * (e.g. a floating panel has focus). */
-    NSWindow *keyWin = [NSApp keyWindow];
-    if (keyWin != nil) {
-        id wc = [keyWin windowController];
-        if ([wc isKindOfClass:[WindowController class]]) {
-            return (WindowController *)wc;
+    NSMutableArray *windows = [NSMutableArray array];
+    if ([NSApp keyWindow]  != nil) [windows addObject:[NSApp keyWindow]];
+    if ([NSApp mainWindow] != nil) [windows addObject:[NSApp mainWindow]];
+    [windows addObjectsFromArray:[NSApp orderedWindows]];
+
+    for (NSWindow *window in windows) {
+        id controller = [window windowController];
+        if ([window isVisible] &&
+            [controller isKindOfClass:[WindowController class]]) {
+            return (WindowController *)controller;
         }
     }
 
-    /* Fallback: walk main window, then ordered windows */
-    NSWindow *mainWin = [NSApp mainWindow];
-    if (mainWin != nil && mainWin != keyWin) {
-        id wc = [mainWin windowController];
-        if ([wc isKindOfClass:[WindowController class]]) {
-            return (WindowController *)wc;
-        }
-    }
+    /* None in view: they may be miniaturized. */
+    NSDocument *document = [[self documents] lastObject];
+    return (WindowController *)[[document windowControllers] firstObject];
+}
 
-    for (NSDocument *doc in [[NSDocumentController sharedDocumentController] documents]) {
-        for (NSWindowController *wc in [doc windowControllers]) {
-            if ([wc isKindOfClass:[WindowController class]]) {
-                return (WindowController *)wc;
-            }
-        }
-    }
-    return nil;
++ (PDFViewerDocument *)frontDocument
+{
+    PDFViewerController *controller = [self sharedDocumentController];
+    return (PDFViewerDocument *)[[controller _frontWindowController] document];
 }
 
 - (IBAction)zoomIn:(id)sender     { [[self _frontWindowController] zoomIn:sender]; }
@@ -174,14 +198,11 @@
 
 - (IBAction)showPrintPanel:(id)sender
 {
-    PDFViewerDocument *doc = (PDFViewerDocument *)[[self _frontWindowController] document];
-    if (doc != nil) {
-        [doc _runPrint];
-    }
+    [[PDFViewerController frontDocument] _runPrint];
 }
 
 /**
- * Cmd-` — cycle through document windows in order.
+ * Windows → Next Window: cycle through document windows in order.
  * Brings the next window to the front.
  */
 - (IBAction)cycleWindows:(id)sender
@@ -189,25 +210,29 @@
     NSArray *docs = [self documents];
     if ([docs count] < 2) return;
 
-    /* Find the index of the current front document */
-    NSWindow *keyWin = [NSApp keyWindow];
-    NSInteger currentIdx = -1;
-
-    for (NSInteger i = 0; i < (NSInteger)[docs count]; i++) {
-        NSDocument *doc = docs[(NSUInteger)i];
-        for (NSWindowController *wc in [doc windowControllers]) {
-            if ([wc window] == keyWin) {
-                currentIdx = i;
-                break;
-            }
-        }
-        if (currentIdx >= 0) break;
-    }
-
-    NSInteger nextIdx = (currentIdx + 1) % (NSInteger)[docs count];
-    NSDocument *nextDoc = docs[(NSUInteger)nextIdx];
+    /* From the document in front and not the key window, which may be a panel. */
+    NSUInteger  current = [docs indexOfObjectIdenticalTo:[PDFViewerController frontDocument]];
+    NSUInteger  next    = (current == NSNotFound) ? 0 : (current + 1) % [docs count];
+    NSDocument *nextDoc = docs[next];
     NSWindowController *wc = [[nextDoc windowControllers] firstObject];
     [[wc window] makeKeyAndOrderFront:sender];
+}
+
+- (BOOL)validateMenuItem:(NSMenuItem *)menuItem
+{
+    SEL action = [menuItem action];
+
+    if (sel_isEqual(action, @selector(cycleWindows:))) {
+        return ([[self documents] count] > 1);
+    }
+
+    /* What is passed on to the window of the document depends on it. */
+    if ([WindowController instancesRespondToSelector:action]) {
+        WindowController *front = [self _frontWindowController];
+        return (front != nil && [front validateMenuItem:menuItem]);
+    }
+
+    return [super validateMenuItem:menuItem];
 }
 
 @end

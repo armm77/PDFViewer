@@ -1,6 +1,6 @@
 /*
     Project: PDFViewer
-    Copyright (C) 2026 Andres Morales
+    Copyright (C) 2020-2026 Andres Morales
 
     This program is free software; you can redistribute it and/or modify
     it under the terms of the GNU General Public License as published by
@@ -8,6 +8,7 @@
     (at your option) any later version.
 */
 #import "InfoPanel.h"
+#import "../Application/PDFViewerController.h"
 #import "../Document/PDFViewerDocument.h"
 #import "../PDF/PDFDocument.h"
 
@@ -34,44 +35,6 @@ FormatFileSize(unsigned long long bytes)
                 (double)bytes / 1024.0];
     return [NSString stringWithFormat:@"%.1f MB",
             (double)bytes / (1024.0 * 1024.0)];
-}
-
-/**
- * Returns the PDFViewerDocument for the frontmost document window,
- * ignoring utility panels (InfoPanel, FindPanel, etc.) so the panel
- * doesn't accidentally query itself as the current document.
- */
-static PDFViewerDocument *
-FrontmostPDFDocument(void)
-{
-    /* Walk the ordered window list — first PDFViewerDocument wins. */
-    for (NSWindow *win in [NSApp orderedWindows]) {
-        if (![win isVisible]) {
-            continue;
-        }
-        id delegate = [win windowController];
-        if ([delegate respondsToSelector:@selector(document)]) {
-            id doc = [delegate document];
-            if ([doc isKindOfClass:[PDFViewerDocument class]]) {
-                return (PDFViewerDocument *)doc;
-            }
-        }
-    }
-
-    /* Fallback: ask the shared document controller directly.
-     * After the GORM migration the window's windowController link may not
-     * resolve via orderedWindows, so this ensures Info/Fonts panels work. */
-    NSDocumentController *dc = [NSDocumentController sharedDocumentController];
-    id current = [dc currentDocument];
-    if ([current isKindOfClass:[PDFViewerDocument class]]) {
-        return (PDFViewerDocument *)current;
-    }
-    for (id doc in [dc documents]) {
-        if ([doc isKindOfClass:[PDFViewerDocument class]]) {
-            return (PDFViewerDocument *)doc;
-        }
-    }
-    return nil;
 }
 
 /* ── Implementation ───────────────────────────────────────────────── */
@@ -114,7 +77,7 @@ FrontmostPDFDocument(void)
 
 - (void)refresh
 {
-    PDFViewerDocument *doc = FrontmostPDFDocument();
+    PDFViewerDocument *doc = [PDFViewerController frontDocument];
     PDFDocument       *pdf = [doc pdfDocument];
 
     if (pdf == nil) {
@@ -138,12 +101,14 @@ FrontmostPDFDocument(void)
     NSString *title    = [pdf title];
     NSString *author   = [pdf author];
     NSString *subject  = [pdf subject];
+    NSString *keywords = [pdf keywords];
     NSString *creator  = [pdf creator];
     NSString *producer = [pdf producer];
 
     [_titleField    setStringValue:(title.length    > 0 ? title    : @"—")];
     [_authorField   setStringValue:(author.length   > 0 ? author   : @"—")];
     [_subjectField  setStringValue:(subject.length  > 0 ? subject  : @"—")];
+    [_keywordsField setStringValue:(keywords.length > 0 ? keywords : @"—")];
     [_creatorField  setStringValue:(creator.length  > 0 ? creator  : @"—")];
     [_producerField setStringValue:(producer.length > 0 ? producer : @"—")];
 
@@ -182,7 +147,7 @@ FrontmostPDFDocument(void)
 {
     NSArray *fields = @[
         _fileNameField, _fileSizeField,
-        _titleField, _authorField, _subjectField,
+        _titleField, _authorField, _subjectField, _keywordsField,
         _creatorField, _producerField,
         _creationDateField, _modificationDateField,
         _pageSizeField, _pageCountField

@@ -1,6 +1,6 @@
 /*
     Project: PDFViewer
-    Copyright (C) 2026 Andres Morales
+    Copyright (C) 2020-2026 Andres Morales
 
     This program is free software; you can redistribute it and/or modify
     it under the terms of the GNU General Public License as published by
@@ -14,6 +14,7 @@
 @class PDFViewerDocument;
 @class PDFDocument;
 @class PDFPageView;
+@class DocumentScrollView;
 @class PDFContinuousView;
 @class ThumbnailView;
 
@@ -23,13 +24,12 @@ typedef NS_ENUM(NSInteger, PDFViewMode) {
 };
 
 @interface WindowController : NSWindowController
-                              <PDFPageViewDelegate>
 {
 @private
     IBOutlet NSBox             *_navbar;
     IBOutlet NSBox             *_documentContainer;
     IBOutlet NSBox             *_thumbnailContainer;
-    NSScrollView               *_scrollView;
+    DocumentScrollView         *_scrollView;
     NSBox                      *_separatorLine;        /* divider below navbar */
     NSView                     *_pageContainer;
     PDFPageView                *_pageView;
@@ -44,12 +44,18 @@ typedef NS_ENUM(NSInteger, PDFViewMode) {
     CGFloat     _zoomFactor;
     BOOL        _thumbnailsVisible;
     PDFViewMode _viewMode;
+    BOOL        _moved;            /* moved from where it was opened... */
+    NSPoint     _openedOrigin;     /* ... which is here */
+    NSArray    *_nibObjects;       /* top level objects of Document.gorm */
+    BOOL        _movingDocument;   /* the scrolling is not the user's */
 
     /* Thumbnail sidebar show/hide animation. The window is resized only ONCE
      * (it never animates), and the document stays anchored to the right at a
      * fixed width; only the thumbnail panel slides in/out from the left, so
      * just the panel's strip is redrawn each frame — no flicker. */
     BOOL            _thumbnailAnimating;
+    CGFloat         _sidebarShift;         /* what showing it moved the window... */
+    CGFloat         _sidebarGrowth;        /* ... and widened it */
     CGFloat         _thumbSlideProgress;   /* 0 = panel hidden (left), 1 = fully shown */
     NSTimer        *_thumbAnimTimer;
     NSTimeInterval  _animStartTime;
@@ -57,6 +63,7 @@ typedef NS_ENUM(NSInteger, PDFViewMode) {
 
     NSArray    *_searchResults;
     NSInteger   _searchIndex;
+    NSString   *_searchQuery;      /* the text that gave _searchResults */
 
     /* Navigation history */
     NSMutableArray *_navHistory;   /* NSNumber(NSInteger) page indices */
@@ -97,7 +104,9 @@ typedef NS_ENUM(NSInteger, PDFViewMode) {
 - (IBAction)findNext:(id)sender;
 - (IBAction)findPrevious:(id)sender;
 - (IBAction)clearSearch:(id)sender;
-- (IBAction)copySelectedText:(id)sender;
+- (IBAction)copy:(id)sender;
+- (IBAction)performFindPanelAction:(id)sender;
+- (IBAction)centerSelectionInVisibleArea:(id)sender;
 
 /* ── Display menu ── */
 - (IBAction)showInfoPanel:(id)sender;

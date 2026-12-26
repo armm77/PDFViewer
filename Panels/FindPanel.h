@@ -1,6 +1,6 @@
 /*
     Project: PDFViewer
-    Copyright (C) 2026 Andres Morales
+    Copyright (C) 2020-2026 Andres Morales
 
     This program is free software; you can redistribute it and/or modify
     it under the terms of the GNU General Public License as published by
@@ -36,6 +36,7 @@
 
 /** The current search string entered by the user. */
 - (NSString *)searchString;
+- (void)setSearchString:(NSString *)text;
 
 /** Updates the status label (e.g. "3 of 12 matches"). */
 - (void)setStatusText:(NSString *)text;

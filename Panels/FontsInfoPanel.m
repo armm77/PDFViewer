@@ -1,6 +1,6 @@
 /*
     Project: PDFViewer
-    Copyright (C) 2026 Andres Morales
+    Copyright (C) 2020-2026 Andres Morales
 
     This program is free software; you can redistribute it and/or modify
     it under the terms of the GNU General Public License as published by
@@ -8,37 +8,9 @@
     (at your option) any later version.
 */
 #import "FontsInfoPanel.h"
+#import "../Application/PDFViewerController.h"
 #import "../Document/PDFViewerDocument.h"
 #import "../PDF/PDFDocument.h"
-
-/* ── Helper: frontmost PDF document (same pattern as InfoPanel) ── */
-
-static PDFViewerDocument *
-FrontmostPDFDocument(void)
-{
-    for (NSWindow *win in [NSApp orderedWindows]) {
-        if (![win isVisible]) continue;
-        id delegate = [win windowController];
-        if ([delegate respondsToSelector:@selector(document)]) {
-            id doc = [delegate document];
-            if ([doc isKindOfClass:[PDFViewerDocument class]])
-                return (PDFViewerDocument *)doc;
-        }
-    }
-
-    /* Fallback: shared document controller (GORM migration robustness) */
-    NSDocumentController *dc = [NSDocumentController sharedDocumentController];
-    id current = [dc currentDocument];
-    if ([current isKindOfClass:[PDFViewerDocument class]]) {
-        return (PDFViewerDocument *)current;
-    }
-    for (id doc in [dc documents]) {
-        if ([doc isKindOfClass:[PDFViewerDocument class]]) {
-            return (PDFViewerDocument *)doc;
-        }
-    }
-    return nil;
-}
 
 /* ── Column identifiers ── */
 
@@ -171,7 +143,7 @@ static NSString * const kColUsed = @"used";
 
 - (void)refresh
 {
-    PDFViewerDocument *doc = FrontmostPDFDocument();
+    PDFViewerDocument *doc = [PDFViewerController frontDocument];
     PDFDocument       *pdf = [doc pdfDocument];
 
     if (pdf == nil) {

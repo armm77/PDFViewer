@@ -1,6 +1,6 @@
 /*
     Project: PDFViewer
-    Copyright (C) 2026 Andres Morales
+    Copyright (C) 2020-2026 Andres Morales
 
     This program is free software; you can redistribute it and/or modify
     it under the terms of the GNU General Public License as published by
@@ -21,12 +21,6 @@
 /* ── Error domain ────────────────────────────────────────────────── */
 
 NSString * const PDFDocumentErrorDomain = @"PDFDocumentErrorDomain";
-
-typedef NS_ENUM(NSInteger, PDFDocumentErrorCode) {
-    PDFDocumentErrorInvalidPath  = 1,
-    PDFDocumentErrorOpenFailed   = 2,
-    PDFDocumentErrorEmptyDoc     = 3,
-};
 
 /* ── Helper: GLib GDateTime → NSDate ────────────────────────────── */
 
@@ -60,10 +54,12 @@ NSStringFromGCharTransfer(gchar *str)
 @implementation PDFDocument
 
 @synthesize filePath         = _filePath;
+@synthesize password         = _password;
 @synthesize pageCount        = _pageCount;
 @synthesize title            = _title;
 @synthesize author           = _author;
 @synthesize subject          = _subject;
+@synthesize keywords         = _keywords;
 @synthesize creator          = _creator;
 @synthesize producer         = _producer;
 @synthesize creationDate     = _creationDate;
@@ -72,6 +68,13 @@ NSStringFromGCharTransfer(gchar *str)
 /* ── Designated initialiser ── */
 
 - (instancetype)initWithPath:(NSString *)path error:(NSError **)error
+{
+    return [self initWithPath:path password:nil error:error];
+}
+
+- (instancetype)initWithPath:(NSString *)path
+                    password:(NSString *)password
+                       error:(NSError **)error
 {
     NSParameterAssert(path != nil);
 
@@ -91,21 +94,33 @@ NSStringFromGCharTransfer(gchar *str)
         return nil;
     }
 
-    /* poppler_document_new_from_file requires a file:// URI */
-    NSString *uri = [@"file://" stringByAppendingString:path];
+    /* poppler_document_new_from_file requires a file:// URI. GLib builds it,
+     * for characters such as '#', '%' and '?' must be escaped in it. */
+    if (![path isAbsolutePath]) {
+        path = [[[NSFileManager defaultManager] currentDirectoryPath]
+                   stringByAppendingPathComponent:path];
+    }
 
     GError *gerror = NULL;
-    _popplerDoc = (void *)poppler_document_new_from_file(
-                      [uri UTF8String], NULL, &gerror);
+    gchar  *uri    = g_filename_to_uri([path fileSystemRepresentation],
+                                       NULL, &gerror);
+    if (uri != NULL) {
+        _popplerDoc = (void *)poppler_document_new_from_file(
+                          uri, [password UTF8String], &gerror);
+        g_free(uri);
+    }
 
     if (_popplerDoc == NULL) {
         if (error) {
             NSString *msg = gerror
                 ? [NSString stringWithUTF8String:gerror->message]
                 : @"Unknown error opening PDF file.";
+            BOOL locked = g_error_matches(gerror, POPPLER_ERROR,
+                                          POPPLER_ERROR_ENCRYPTED);
             *error = [NSError
                 errorWithDomain:PDFDocumentErrorDomain
-                           code:PDFDocumentErrorOpenFailed
+                           code:locked ? PDFDocumentErrorPasswordRequired
+                                       : PDFDocumentErrorOpenFailed
                        userInfo:@{ NSLocalizedDescriptionKey : msg }];
         }
         if (gerror) {
@@ -115,6 +130,7 @@ NSStringFromGCharTransfer(gchar *str)
     }
 
     _filePath  = [path copy];
+    _password  = [password copy];
     _pageCount = (NSInteger)poppler_document_get_n_pages(
                      (PopplerDocument *)_popplerDoc);
 
@@ -150,11 +166,6 @@ NSStringFromGCharTransfer(gchar *str)
 
 /* ── Page size helper ── */
 
-- (NSSize)firstPageSize
-{
-    return [self pageSizeAtIndex:0];
-}
-
 - (NSSize)pageSizeAtIndex:(NSInteger)index
 {
     if (index < 0 || index >= _pageCount) {
@@ -169,6 +180,18 @@ NSStringFromGCharTransfer(gchar *str)
     poppler_page_get_size(page, &w, &h);
     g_object_unref(page);
     return NSMakeSize((CGFloat)w, (CGFloat)h);
+}
+
+- (NSSize)largestPageSize
+{
+    if (_largestPageSize.width <= 0.0) {
+        for (NSInteger i = 0; i < _pageCount; i++) {
+            NSSize size = [self pageSizeAtIndex:i];
+            _largestPageSize.width  = MAX(_largestPageSize.width,  size.width);
+            _largestPageSize.height = MAX(_largestPageSize.height, size.height);
+        }
+    }
+    return _largestPageSize;
 }
 
 /* ── Page access ── */
@@ -190,9 +213,7 @@ NSStringFromGCharTransfer(gchar *str)
     PopplerPage *popplerPage =
         poppler_document_get_page((PopplerDocument *)_popplerDoc, (int)index);
 
-    if (popplerPage == NULL) {
-            return nil;
-    }
+    if (popplerPage == NULL) return nil;
 
     PDFPage *page = [[PDFPage alloc] initWithPopplerPage:popplerPage
                                                    index:index];
@@ -215,6 +236,7 @@ NSStringFromGCharTransfer(gchar *str)
     _title    = NSStringFromGCharTransfer(poppler_document_get_title(doc));
     _author   = NSStringFromGCharTransfer(poppler_document_get_author(doc));
     _subject  = NSStringFromGCharTransfer(poppler_document_get_subject(doc));
+    _keywords = NSStringFromGCharTransfer(poppler_document_get_keywords(doc));
     _creator  = NSStringFromGCharTransfer(poppler_document_get_creator(doc));
     _producer = NSStringFromGCharTransfer(poppler_document_get_producer(doc));
 
@@ -245,6 +267,18 @@ FontTypeString(PopplerFontType type)
     }
 }
 
+/** The name of a font, which the PDF may give in any encoding: nil when there is
+ *  none and, when it is not UTF-8, one character for each byte. */
+static NSString *
+FontNameString(const char *name)
+{
+    if (name == NULL || *name == '\0') return nil;
+    if (g_utf8_validate(name, -1, NULL)) return [NSString stringWithUTF8String:name];
+    return [[NSString alloc] initWithBytes:name
+                                    length:strlen(name)
+                                  encoding:NSISOLatin1StringEncoding];
+}
+
 - (NSArray *)fontInfos
 {
     PopplerDocument *doc    = (PopplerDocument *)_popplerDoc;
@@ -265,15 +299,12 @@ FontTypeString(PopplerFontType type)
     }
 
     do {
-        const char     *name = poppler_fonts_iter_get_name(iter);
-        const char     *sub  = poppler_fonts_iter_get_substitute_name(iter);
-        PopplerFontType ft   = poppler_fonts_iter_get_font_type(iter);
-
-        NSString *fontName = (name != NULL && strlen(name) > 0)
-            ? [NSString stringWithUTF8String:name] : @"—";
-        NSString *usedName = (sub  != NULL && strlen(sub)  > 0)
-            ? [NSString stringWithUTF8String:sub]  : fontName;
-        NSString *typeName = FontTypeString(ft);
+        NSString *fontName =
+            FontNameString(poppler_fonts_iter_get_name(iter)) ?: @"—";
+        NSString *usedName =
+            FontNameString(poppler_fonts_iter_get_substitute_name(iter)) ?: fontName;
+        NSString *typeName =
+            FontTypeString(poppler_fonts_iter_get_font_type(iter));
 
         [result addObject:@{
             @"font" : fontName,

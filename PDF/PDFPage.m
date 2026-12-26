@@ -1,6 +1,6 @@
 /*
     Project: PDFViewer
-    Copyright (C) 2026 Andres Morales
+    Copyright (C) 2020-2026 Andres Morales
 
     This program is free software; you can redistribute it and/or modify
     it under the terms of the GNU General Public License as published by
@@ -106,52 +106,15 @@
      */
     cairo_translate(cr, 0, imgH);
     cairo_scale(cr, scale, -scale);
-    poppler_page_render_for_printing(page, cr);
+    poppler_page_render(page, cr);   /* for the screen: with all the annotations */
 
     cairo_destroy(cr);
     cairo_surface_flush(surface);
 
-    /* ── 4. Bridge Cairo BGRA → NSBitmapImageRep RGBA ──
+    /* ── 4. Copy the pixels to an NSBitmapImageRep, which owns its memory ──
      *
-     * Cairo ARGB32 stores pixels as 32-bit words in native endianness:
-     *   on little-endian:  byte order in memory is B G R A
-     * NSBitmapImageRep with NSDeviceRGBColorSpace expects: R G B A
-     * We must swap R and B channels per pixel.
-     */
-    unsigned char *src    = cairo_image_surface_get_data(surface);
-    int            stride = cairo_image_surface_get_stride(surface);
-    NSInteger      bytes  = (NSInteger)imgW * (NSInteger)imgH * 4;
-
-    unsigned char *buf = (unsigned char *)malloc((size_t)bytes);
-    if (buf == NULL) {
-        cairo_surface_destroy(surface);
-        return nil;
-    }
-
-    for (int y = 0; y < imgH; y++) {
-        const unsigned char *srcRow = src + y * stride;
-        unsigned char       *dstRow = buf + y * imgW * 4;
-
-        for (int x = 0; x < imgW; x++) {
-            dstRow[0] = srcRow[2]; /* R ← Cairo B */
-            dstRow[1] = srcRow[1]; /* G */
-            dstRow[2] = srcRow[0]; /* B ← Cairo R */
-            dstRow[3] = srcRow[3]; /* A */
-            srcRow += 4;
-            dstRow += 4;
-        }
-    }
-
-    cairo_surface_destroy(surface);
-
-    /*
-     * ── 5. Wrap in NSBitmapImageRep ──
-     *
-     * Pass planes=NULL so NSBitmapImageRep allocates and owns its
-     * own pixel buffer. We then copy our RGBA data into it.
-     * This avoids the use-after-free that occurs when passing a
-     * malloc'd buffer and then calling free(buf) — GNUstep's
-     * NSBitmapImageRep does NOT copy the data when planes != NULL.
+     * Cairo keeps each pixel in a 32-bit word (alpha, red, green and blue from
+     * the highest byte) and the rep wants the bytes in the order R G B A.
      */
     NSBitmapImageRep *rep =
         [[NSBitmapImageRep alloc]
@@ -165,20 +128,33 @@
                           colorSpaceName:NSDeviceRGBColorSpace
                              bytesPerRow:(NSInteger)(imgW * 4)
                             bitsPerPixel:32];
+    unsigned char       *dst    = [rep bitmapData];
+    const unsigned char *src    = cairo_image_surface_get_data(surface);
+    int                  stride = cairo_image_surface_get_stride(surface);
 
-    if (rep == nil) {
-        free(buf);
+    if (dst == NULL || src == NULL) {
+        cairo_surface_destroy(surface);
         return nil;
     }
 
-    /* Copy RGBA pixels into the rep's own buffer */
-    unsigned char *repData = [rep bitmapData];
-    memcpy(repData, buf, (size_t)(imgW * imgH * 4));
-    free(buf);
+    for (int y = 0; y < imgH; y++) {
+        const uint32_t *pixel = (const uint32_t *)(const void *)(src + (size_t)y * stride);
+
+        for (int x = 0; x < imgW; x++, pixel++, dst += 4) {
+            dst[0] = (unsigned char)(*pixel >> 16);
+            dst[1] = (unsigned char)(*pixel >> 8);
+            dst[2] = (unsigned char)(*pixel);
+            dst[3] = (unsigned char)(*pixel >> 24);
+        }
+    }
+    cairo_surface_destroy(surface);
 
     NSImage *image =
         [[NSImage alloc] initWithSize:NSMakeSize((CGFloat)imgW, (CGFloat)imgH)];
     [image addRepresentation:rep];
+    /* Otherwise GNUstep keeps a second copy of the page when it is drawn, which
+     * the limit of PDFPageCache does not count. */
+    [image setCacheMode:NSImageCacheNever];
 
     return image;
 }
@@ -188,7 +164,8 @@
 /**
  * Coordinate conversion helpers.
  *
- * Poppler uses PDF coordinates: origin at bottom-left, Y grows upward.
+ * The search of Poppler uses PDF coordinates: origin at bottom-left, Y grows
+ * upward (its text selection does not: see PopplerSelectionFromViewRect).
  * PDFPageView uses flipped coordinates: origin at top-left, Y grows downward.
  *
  * To convert a Poppler PopplerRectangle (PDF pts) → NSRect (view pixels):
@@ -207,17 +184,18 @@ ViewRectFromPopplerRect(PopplerRectangle r, double scale, double pageHeightPx)
 }
 
 /**
- * Convert a view-coordinate NSRect back to a PopplerRectangle in PDF points.
+ * Convert a view-coordinate NSRect to the rectangle of a text selection, in
+ * points. Unlike the search, poppler_page_get_text_layout() counts Y from the
+ * top of the page, as the view does, so there is nothing to flip.
  */
 static PopplerRectangle
-PopplerRectFromViewRect(NSRect r, double scale, double pageHeightPx)
+PopplerSelectionFromViewRect(NSRect r, double scale)
 {
     PopplerRectangle pr;
-    pr.x1 = r.origin.x / scale;
-    pr.x2 = (r.origin.x + r.size.width) / scale;
-    /* Flip Y back: PDF y1 (bottom) and y2 (top) */
-    pr.y2 = (pageHeightPx - r.origin.y) / scale;
-    pr.y1 = pr.y2 - r.size.height / scale;
+    pr.x1 = NSMinX(r) / scale;
+    pr.x2 = NSMaxX(r) / scale;
+    pr.y1 = NSMinY(r) / scale;
+    pr.y2 = NSMaxY(r) / scale;
     return pr;
 }
 
@@ -250,42 +228,90 @@ PopplerRectFromViewRect(NSRect r, double scale, double pageHeightPx)
     return result;
 }
 
+/* ── Text selection ── */
+
+/** YES when the character box @a c is under the selection @a s (both in points,
+ *  counted from the top left): its middle is within the sides, and at least half
+ *  of it, or of a selection lower than a line, is covered from top to bottom. */
+static BOOL
+SelectionCoversChar(PopplerRectangle s, PopplerRectangle c)
+{
+    double middle  = (c.x1 + c.x2) / 2.0;
+    double covered = MIN(s.y2, c.y2) - MAX(s.y1, c.y1);
+    double height  = MIN(s.y2 - s.y1, c.y2 - c.y1);
+
+    return middle >= s.x1 && middle <= s.x2 &&
+           covered > 0.0 && covered >= height / 2.0;
+}
+
+/* The words under the rectangle, and no others. The selection functions of
+ * Poppler are not used because they take the rectangle as the two ends of a
+ * run of text: they add the lines in between, and the nearest one when there
+ * is nothing under it. */
 - (NSString *)textInRect:(NSRect)selectionRect zoomFactor:(CGFloat)zoomFactor
 {
-    if (_pointSize.width <= 0.0) {
+    if (NSIsEmptyRect(selectionRect) || zoomFactor <= 0.0) {
         return nil;
     }
 
-    PopplerPage *page  = (PopplerPage *)_popplerPage;
-    double       scale = (double)zoomFactor;
-    double       pageH = (double)_pointSize.height * scale;
+    PopplerPage      *page = (PopplerPage *)_popplerPage;
+    PopplerRectangle  sel  =
+        PopplerSelectionFromViewRect(selectionRect, (double)zoomFactor);
 
-    PopplerRectangle pr =
-        PopplerRectFromViewRect(selectionRect, scale, pageH);
+    gchar            *text  = poppler_page_get_text(page);
+    PopplerRectangle *boxes = NULL;
+    guint             count = 0;
 
-    /* Clamp to page bounds */
-    pr.x1 = MAX(0.0, pr.x1);
-    pr.y1 = MAX(0.0, pr.y1);
-    pr.x2 = MIN((double)_pointSize.width,  pr.x2);
-    pr.y2 = MIN((double)_pointSize.height, pr.y2);
-
-    if (pr.x2 <= pr.x1 || pr.y2 <= pr.y1) {
+    if (text == NULL ||
+        !poppler_page_get_text_layout(page, &boxes, &count)) {
+        g_free(text);
         return nil;
     }
 
-    gchar *text = poppler_page_get_selected_text(
-                      page,
-                      POPPLER_SELECTION_WORD,
-                      &pr);
+    GString     *result  = g_string_new(NULL);
+    const gchar *p       = text;
+    guint        i       = 0;       /* boxes[i] is the box of the character at p */
+    BOOL         newLine = NO;      /* a line ended since the last word taken */
 
-    if (text == NULL) {
-        return nil;
+    while (*p != '\0' && i < count) {
+        gunichar c = g_utf8_get_char(p);
+        if (g_unichar_isspace(c)) {
+            if (c == '\n') newLine = YES;
+            p = g_utf8_next_char(p);
+            i++;
+            continue;
+        }
+
+        /* A word goes up to the next space; the characters of the languages
+         * that do not separate words (g_unichar_iswide) go one by one. */
+        const gchar *word    = p;
+        BOOL         wide    = g_unichar_iswide(c);
+        BOOL         covered = NO;
+        do {
+            if (SelectionCoversChar(sel, boxes[i])) covered = YES;
+            p = g_utf8_next_char(p);
+            i++;
+            c = g_utf8_get_char(p);
+        } while (!wide && *p != '\0' && i < count &&
+                 !g_unichar_isspace(c) && !g_unichar_iswide(c));
+
+        if (!covered) continue;
+        if (result->len > 0) {
+            BOOL together = (word > text &&
+                             !g_unichar_isspace(g_utf8_get_char(g_utf8_prev_char(word))));
+            if (newLine)        g_string_append_c(result, '\n');
+            else if (!together) g_string_append_c(result, ' ');
+        }
+        g_string_append_len(result, word, p - word);
+        newLine = NO;
     }
 
-    NSString *result = [NSString stringWithUTF8String:text];
+    NSString *string = (result->len > 0)
+                     ? [NSString stringWithUTF8String:result->str] : nil;
+    g_string_free(result, TRUE);
+    g_free(boxes);
     g_free(text);
-
-    return result;
+    return string;
 }
 
 @end

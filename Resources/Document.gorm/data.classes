@@ -3,7 +3,6 @@
     FirstResponder = {
 	Actions = (
 	    "clearSearch:",
-	    "copySelectedText:",
 	    "findNext:",
 	    "findPrevious:",
 	    "goBack:",
@@ -46,7 +45,6 @@
 	    "findNext:",
 	    "findPrevious:",
 	    "clearSearch:",
-	    "copySelectedText:",
 	    "showInfoPanel:",
 	    "toggleThumbnails:",
 	    "setSinglePageMode:",

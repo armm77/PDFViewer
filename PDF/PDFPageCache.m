@@ -1,6 +1,6 @@
 /*
     Project: PDFViewer
-    Copyright (C) 2026 Andres Morales
+    Copyright (C) 2020-2026 Andres Morales
 
     This program is free software; you can redistribute it and/or modify
     it under the terms of the GNU General Public License as published by
@@ -79,11 +79,24 @@ CacheKeyForPage(PDFPage *page, CGFloat width)
     if (docKey == nil) {
         docKey = @"";
     }
-    return [NSString stringWithFormat:@"%@|%ld|%.0f",
+    return [NSString stringWithFormat:@"%@|%ld|%.4f",
             docKey, (long)[page index], width];
 }
 
+/** Bytes that the bitmap of an image takes. */
+static inline NSInteger
+CostOfImage(NSImage *image)
+{
+    NSSize size = [image size];
+    return (NSInteger)(size.width * size.height * 4.0);
+}
+
 /* ── Implementation ──────────────────────────────────────────────── */
+
+@interface PDFPageCache ()
+- (void)_removeImageForKey:(NSString *)key;
+- (void)_dropOldImages;
+@end
 
 @implementation PDFPageCache
 
@@ -104,52 +117,61 @@ CacheKeyForPage(PDFPage *page, CGFloat width)
         return nil;
     }
 
-    _cache = [[NSCache alloc] init];
-    [_cache setName:@"PDFPageCache"];
+    _images = [[NSMutableDictionary alloc] init];
+    _keys   = [[NSMutableArray alloc] init];
     [self reloadCostLimitFromDefaults];
 
     return self;
 }
 
-/* dealloc not needed — ARC releases _cache automatically. */
-
 /* ── Public API ── */
 
-- (NSImage *)cachedImageForPage:(PDFPage *)page width:(CGFloat)width
+- (NSImage *)imageForPage:(PDFPage *)page width:(CGFloat)width
 {
     NSParameterAssert(page != nil);
-    NSString *key = CacheKeyForPage(page, width);
-    return [_cache objectForKey:key];
+    NSString *key   = CacheKeyForPage(page, width);
+    NSImage  *image = [_images objectForKey:key];
+    if (image != nil) {
+        [_keys removeObject:key];
+        [_keys addObject:key];
+        return image;
+    }
+
+    image = [page renderAtWidth:width];
+    if (image != nil) {
+        [_images setObject:image forKey:key];
+        [_keys addObject:key];
+        _cost += CostOfImage(image);
+        [self _dropOldImages];
+    }
+    return image;
 }
 
-- (void)cacheImage:(NSImage *)image
-           forPage:(PDFPage *)page
-             width:(CGFloat)width
+- (void)_removeImageForKey:(NSString *)key
 {
-    NSParameterAssert(image != nil);
-    NSParameterAssert(page  != nil);
+    NSImage *image = [_images objectForKey:key];
+    if (image == nil) return;
 
-    NSString  *key  = CacheKeyForPage(page, width);
-    NSSize     size = [image size];
-    NSInteger  cost = (NSInteger)(size.width * size.height * 4.0);
-
-    [_cache setObject:image forKey:key cost:cost];
+    _cost -= CostOfImage(image);
+    [_images removeObjectForKey:key];
+    [_keys removeObject:key];
 }
 
-/** Removes cached entries for a given document.
- *  NSCache cannot enumerate or remove keys by prefix, so this clears the
- *  whole cache. That is acceptable here: cache keys are document-scoped
- *  (so correctness never depends on this), and it runs only when a
- *  document is opened, closed, or reverted. */
+/** Drops the images used longest ago until the rest are within the limit. */
+- (void)_dropOldImages
+{
+    while (_cost > _costLimit && [_keys count] > 1) {
+        [self _removeImageForKey:[_keys objectAtIndex:0]];
+    }
+}
+
 - (void)invalidateEntriesForDocumentPath:(NSString *)path
 {
     NSParameterAssert(path != nil);
-    [_cache removeAllObjects];
-}
-
-- (void)invalidateAll
-{
-    [_cache removeAllObjects];
+    NSString *prefix = [path stringByAppendingString:@"|"];
+    for (NSString *key in [_keys copy]) {
+        if ([key hasPrefix:prefix]) [self _removeImageForKey:key];
+    }
 }
 
 - (void)reloadCostLimitFromDefaults
@@ -164,7 +186,8 @@ CacheKeyForPage(PDFPage *page, CGFloat width)
         limit = kPDFPageCacheAbsoluteMaxCostBytes;
     }
 
-    [_cache setTotalCostLimit:limit];
+    _costLimit = limit;
+    [self _dropOldImages];
 }
 
 @end

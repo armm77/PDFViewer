@@ -1,6 +1,6 @@
 /*
     Project: PDFViewer
-    Copyright (C) 2026 Andres Morales
+    Copyright (C) 2020-2026 Andres Morales
 
     This program is free software; you can redistribute it and/or modify
     it under the terms of the GNU General Public License as published by
@@ -8,25 +8,15 @@
     (at your option) any later version.
 */
 #import "PDFContinuousView.h"
-#import "../Application/PDFViewerController.h"
+#import "DocumentScrollView.h"
+#import "PDFViewerKeys.h"
+#import "PDFViewerMarks.h"
 #import "../PDF/PDFDocument.h"
 #import "../PDF/PDFPage.h"
 #import "../PDF/PDFPageCache.h"
 
 static const CGFloat kPageGap = 16.0;
-
-static NSColor *HighlightColor(void)
-{
-    return [NSColor colorWithDeviceRed:1.0 green:0.9 blue:0.0 alpha:0.40];
-}
-static NSColor *ActiveHighlightColor(void)
-{
-    return [NSColor colorWithDeviceRed:1.0 green:0.55 blue:0.0 alpha:0.55];
-}
-static NSColor *SelectionColor(void)
-{
-    return [NSColor colorWithDeviceRed:0.20 green:0.50 blue:1.0 alpha:0.30];
-}
+static const CGFloat kSidePad = 32.0;   /* at each side of the pages */
 
 @interface PDFContinuousView ()
 {
@@ -43,6 +33,12 @@ static NSColor *SelectionColor(void)
     NSRect       _selectionRect;   /* rect in view coords */
     BOOL         _isDragging;
     NSPoint      _dragStart;
+
+    /* Place kept by -loadDocument:zoomFactor: */
+    NSInteger    _keptPage;
+    CGFloat      _keptFraction;    /* of the height of the page at the top */
+    CGFloat      _keptOffset;      /* above that page, in the gap */
+    CGFloat      _keptY;           /* where the view was left for it */
 }
 @end
 
@@ -54,8 +50,23 @@ static NSColor *SelectionColor(void)
     if (self) {
         _searchIndex  = -1;
         _selectionPage = -1;
+        _keptY         = -1.0;
     }
     return self;
+}
+
++ (NSSize)pageMargins
+{
+    return NSMakeSize(kSidePad * 2.0, kPageGap * 2.0);
+}
+
+/** Search results come in points; the view draws at the current zoom. */
+- (NSRect)_viewRectForMatch:(NSRect)rect inPage:(NSRect)pageFrame
+{
+    return NSMakeRect(pageFrame.origin.x + rect.origin.x * _zoomFactor,
+                      pageFrame.origin.y + rect.origin.y * _zoomFactor,
+                      rect.size.width  * _zoomFactor,
+                      rect.size.height * _zoomFactor);
 }
 
 - (BOOL)isFlipped { return YES; }
@@ -66,61 +77,86 @@ static NSColor *SelectionColor(void)
 
 - (void)keyDown:(NSEvent *)event
 {
-    NSUInteger flags = [event modifierFlags] &
-                       (NSCommandKeyMask | NSShiftKeyMask |
-                        NSControlKeyMask | NSAlternateKeyMask);
-    NSString  *chars = [event charactersIgnoringModifiers];
-    unichar    ch    = ([chars length] > 0) ? [chars characterAtIndex:0] : 0;
-    unsigned short code = [event keyCode];
-
-    BOOL handled = YES;
-
-    if (flags == 0) {
-        switch (ch) {
-            case NSLeftArrowFunctionKey:
-            case NSUpArrowFunctionKey:
-            case NSPageUpFunctionKey:
-                [NSApp sendAction:@selector(goToPreviousPage:) to:nil from:self];
-                break;
-            case NSRightArrowFunctionKey:
-            case NSDownArrowFunctionKey:
-            case NSPageDownFunctionKey:
-                [NSApp sendAction:@selector(goToNextPage:) to:nil from:self];
-                break;
-            case NSHomeFunctionKey:
-                [NSApp sendAction:@selector(goToFirstPage:) to:nil from:self];
-                break;
-            case NSEndFunctionKey:
-                [NSApp sendAction:@selector(goToLastPage:) to:nil from:self];
-                break;
-            default:
-                handled = NO;
-                break;
-        }
-    } else if (flags == NSCommandKeyMask) {
-        id controller = [NSDocumentController sharedDocumentController];
-        if (code == 24) {
-            [controller zoomIn:self];
-        } else if (code == 27) {
-            [controller zoomOut:self];
-        } else if (code == 29) {
-            [controller zoomReset:self];
-        } else {
-            handled = NO;
-        }
-    } else {
-        handled = NO;
-    }
-
-    if (!handled) [super keyDown:event];
+    if (!PDFViewerHandleKey(event, self)) [super keyDown:event];
 }
 
 - (void)loadDocument:(PDFDocument *)document zoomFactor:(CGFloat)zoom
 {
+    /* What is at the top of the view must still be there afterwards. */
+    NSRect    visible   = [self visibleRect];
+    NSInteger page      = (document == _document)
+                        ? [self _pageIndexAtHeight:NSMinY(visible)] : -1;
+    CGFloat   middle    = 0.5;   /* of the width of the view */
+    if (page >= 0) {
+        /* If the user has not moved since the last time, the place is the one
+         * known from then: working it out again from whole pixels would shift
+         * the text little by little while the window is being resized. */
+        if (NSMinY(visible) != _keptY) {
+            NSRect  r    = [[_pageRects objectAtIndex:(NSUInteger)page] rectValue];
+            CGFloat down = NSMinY(visible) - NSMinY(r);
+            _keptPage     = page;
+            _keptOffset   = MIN(down, 0.0);
+            _keptFraction = MAX(down, 0.0) / NSHeight(r);
+        }
+        page = _keptPage;
+        if ([self frame].size.width > 0.0) {
+            middle = NSMidX(visible) / [self frame].size.width;
+        }
+    }
+
+    /* The selection stays on the same words. */
+    NSRect  selection = (document == _document) ? [self selectionRectInPageCoords]
+                                                : NSZeroRect;
+    CGFloat scale     = (_zoomFactor > 0.0) ? zoom / _zoomFactor : 1.0;
+
     _document   = document;
     _zoomFactor = zoom;
     [self _layoutPages];
+
+    if (NSIsEmptyRect(selection)) {
+        _selectionRect = NSZeroRect;
+        _selectionPage = -1;
+    } else {
+        NSPoint corner = [[_pageRects objectAtIndex:(NSUInteger)_selectionPage]
+                             rectValue].origin;
+        _selectionRect = NSMakeRect(corner.x + NSMinX(selection) * scale,
+                                    corner.y + NSMinY(selection) * scale,
+                                    NSWidth(selection)  * scale,
+                                    NSHeight(selection) * scale);
+    }
+
+    if (page >= 0) {
+        NSRect r = [[_pageRects objectAtIndex:(NSUInteger)page] rectValue];
+        CGFloat x = middle * [self frame].size.width
+                  - [[self enclosingScrollView] contentSize].width / 2.0;
+        [self _scrollToX:x y:NSMinY(r) + _keptFraction * NSHeight(r) + _keptOffset];
+        _keptY = NSMinY([self visibleRect]);
+    } else {
+        _keptY = -1.0;   /* no place known */
+    }
     [self setNeedsDisplay:YES];
+}
+
+/** The page at a height of the view, or the next one if it is in a gap;
+ *  -1 when there is none. */
+- (NSInteger)_pageIndexAtHeight:(CGFloat)y
+{
+    NSInteger count = (NSInteger)[_pageRects count];
+    for (NSInteger i = 0; i < count; i++) {
+        if (NSMaxY([[_pageRects objectAtIndex:(NSUInteger)i] rectValue]) > y) return i;
+    }
+    return count - 1;
+}
+
+/** Puts a point of the view at the top left of the visible area, as far as
+ *  the document allows. */
+- (void)_scrollToX:(CGFloat)x y:(CGFloat)y
+{
+    NSSize area = [[self enclosingScrollView] contentSize];
+    NSSize size = [self frame].size;
+    x = MAX(0.0, MIN(x, size.width  - area.width));
+    y = MAX(0.0, MIN(y, size.height - area.height));
+    [self scrollPoint:NSMakePoint(floor(x), floor(y))];
 }
 
 - (void)scrollToPageIndex:(NSInteger)index
@@ -131,7 +167,13 @@ static NSColor *SelectionColor(void)
     NSRect r = [[_pageRects objectAtIndex:(NSUInteger)index] rectValue];
     r.origin.y    -= kPageGap / 2.0;
     r.size.height += kPageGap;
-    [self scrollRectToVisible:r];
+
+    if (r.size.height > [[self enclosingScrollView] contentSize].height) {
+        /* It does not fit: show it from its beginning */
+        [self _scrollToX:NSMinX([self visibleRect]) y:r.origin.y];
+    } else {
+        [self scrollRectToVisible:r];
+    }
 }
 
 - (NSInteger)currentPageIndex
@@ -180,12 +222,7 @@ static NSColor *SelectionColor(void)
 
     NSRect pageFrame = [[_pageRects objectAtIndex:(NSUInteger)page] rectValue];
 
-    /* Convert match rect (in page-local coords) to view coords */
-    NSRect viewRect = NSMakeRect(
-        pageFrame.origin.x + rect.origin.x,
-        pageFrame.origin.y + rect.origin.y,
-        rect.size.width,
-        rect.size.height);
+    NSRect viewRect = [self _viewRectForMatch:rect inPage:pageFrame];
 
     [self scrollRectToVisible:NSInsetRect(viewRect, -20.0, -20.0)];
 }
@@ -250,12 +287,7 @@ static NSColor *SelectionColor(void)
 
     NSPoint loc = [self convertPoint:[event locationInWindow] fromView:nil];
 
-    CGFloat x = MIN(_dragStart.x, loc.x);
-    CGFloat y = MIN(_dragStart.y, loc.y);
-    CGFloat w = fabs(loc.x - _dragStart.x);
-    CGFloat h = fabs(loc.y - _dragStart.y);
-
-    _selectionRect = NSMakeRect(x, y, w, h);
+    _selectionRect = PDFViewerRectBetween(_dragStart, loc);
     [self setNeedsDisplay:YES];
     [self autoscroll:event];
 }
@@ -265,21 +297,16 @@ static NSColor *SelectionColor(void)
     if (!_isDragging) return;
     _isDragging = NO;
 
-    if (_selectionRect.size.width < 4.0 || _selectionRect.size.height < 4.0) {
+    if (PDFViewerIsClick(_selectionRect)) {
         _selectionRect = NSZeroRect;
         _selectionPage = -1;
-        [self setNeedsDisplay:YES];
-        return;
     }
-
-    /* Notify WindowController so it can extract text and copy to pasteboard */
-    [NSApp sendAction:@selector(copySelectedText:) to:nil from:self];
     [self setNeedsDisplay:YES];
 }
 
-- (IBAction)copy:(id)sender
+- (void)scrollSelectionToVisible
 {
-    [NSApp sendAction:@selector(copySelectedText:) to:nil from:self];
+    [self scrollRectToVisible:NSInsetRect(_selectionRect, -20.0, -20.0)];
 }
 
 /**
@@ -332,15 +359,8 @@ static NSColor *SelectionColor(void)
         PDFPage *page = [_document pageAtIndex:i];
         if (page == nil) continue;
 
-        CGFloat  tw    = pageFrame.size.width;
-        NSImage *image = [[PDFPageCache sharedCache] cachedImageForPage:page
-                                                                   width:tw];
-        if (image == nil) {
-            image = [page renderAtWidth:tw];
-            if (image != nil) {
-                [[PDFPageCache sharedCache] cacheImage:image forPage:page width:tw];
-            }
-        }
+        NSImage *image = [[PDFPageCache sharedCache]
+                             imageForPage:page width:pageFrame.size.width];
         if (image != nil) {
             [image drawInRect:pageFrame
                      fromRect:NSZeroRect
@@ -355,32 +375,18 @@ static NSColor *SelectionColor(void)
                 if ([result[@"page"] integerValue] != i) continue;
 
                 NSRect matchRect = [result[@"rect"] rectValue];
-                NSRect viewRect  = NSMakeRect(
-                    pageFrame.origin.x + matchRect.origin.x,
-                    pageFrame.origin.y + matchRect.origin.y,
-                    matchRect.size.width,
-                    matchRect.size.height);
+                NSRect viewRect  = [self _viewRectForMatch:matchRect inPage:pageFrame];
 
                 if (!NSIntersectsRect(viewRect, dirtyRect)) continue;
 
-                if (r == _searchIndex) {
-                    [ActiveHighlightColor() setFill];
-                } else {
-                    [HighlightColor() setFill];
-                }
-                NSRectFillUsingOperation(viewRect, NSCompositeSourceOver);
+                PDFViewerMarkMatch(viewRect, r == _searchIndex);
             }
         }
 
         /* ── Text selection overlay (only on the selected page) ── */
         if (_selectionPage == i && !NSIsEmptyRect(_selectionRect)) {
             NSRect clipped = NSIntersectionRect(_selectionRect, pageFrame);
-            if (!NSIsEmptyRect(clipped)) {
-                [SelectionColor() setFill];
-                NSRectFillUsingOperation(clipped, NSCompositeSourceOver);
-                [[NSColor colorWithDeviceRed:0.20 green:0.50 blue:1.0 alpha:0.70] setStroke];
-                NSFrameRect(clipped);
-            }
+            if (!NSIsEmptyRect(clipped)) PDFViewerMarkSelection(clipped);
         }
 
         /* Page border */
@@ -400,18 +406,23 @@ static NSColor *SelectionColor(void)
     NSInteger count       = [_document pageCount];
     CGFloat   maxWidth    = 0.0;
     CGFloat   totalHeight = kPageGap;
+    CGFloat   fullHeight  = kPageGap;
 
     for (NSInteger i = 0; i < count; i++) {
         NSSize ps = [_document pageSizeAtIndex:i];
         CGFloat w = ceil(ps.width * _zoomFactor);
         if (w > maxWidth) maxWidth = w;
+        fullHeight += ceil(ps.height * _zoomFactor) + kPageGap;
     }
 
-    CGFloat sidePad   = kPageGap * 2.0;
-    CGFloat viewWidth = maxWidth + sidePad * 2.0;
+    CGFloat viewWidth = maxWidth + kSidePad * 2.0;
 
     NSScrollView *sv = [self enclosingScrollView];
     if (sv != nil) {
+        if ([sv isKindOfClass:[DocumentScrollView class]]) {
+            [(DocumentScrollView *)sv
+                showScrollersForDocumentSize:NSMakeSize(viewWidth, fullHeight)];
+        }
         CGFloat clipWidth = [[sv contentView] bounds].size.width;
         if (clipWidth > viewWidth) viewWidth = clipWidth;
     }

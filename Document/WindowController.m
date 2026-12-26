@@ -1,6 +1,6 @@
 /*
     Project: PDFViewer
-    Copyright (C) 2026 Andres Morales
+    Copyright (C) 2020-2026 Andres Morales
 
     This program is free software; you can redistribute it and/or modify
     it under the terms of the GNU General Public License as published by
@@ -10,6 +10,7 @@
 #import "WindowController.h"
 #import "PDFViewerDocument.h"
 #import "../Application/PDFViewerController.h"
+#import "../Views/DocumentScrollView.h"
 #import "../Views/PDFPageView.h"
 #import "../Views/PDFContinuousView.h"
 #import "../Views/ThumbnailView.h"
@@ -30,6 +31,8 @@
 
 @implementation GrayContainerView
 - (BOOL)isOpaque { return YES; }
+/* As the clip view and the page: GNUstep scrolls to the wrong place otherwise. */
+- (BOOL)isFlipped { return YES; }
 - (void)drawRect:(NSRect)rect
 {
     [[NSColor colorWithDeviceWhite:0.55 alpha:1.0] setFill];
@@ -58,26 +61,36 @@ static const CGFloat kMinPageAreaHeight = 200.0;
 static const NSTimeInterval kThumbAnimDuration = 0.18;
 static const NSTimeInterval kThumbAnimInterval = 1.0 / 60.0;
 
-/** NSUserDefaults key: maps a PDF file path → @{ @"page": n } so
+/** NSUserDefaults key: maps a PDF file path → @{ @"page": n, @"closed": time } so
  *  "Start on the last viewed page" can restore the last position. */
 static NSString *const kDocumentStateKey = @"PDFViewerDocumentState";
+
+/** Documents whose last page is remembered: the ones closed most recently. */
+static const NSUInteger kMaxDocumentStates = 200;
 
 /** NSUserDefaults key: last window position (NSStringFromPoint), restored
  *  when a document opens. */
 static NSString *const kWindowOriginKey = @"PDFViewerWindowOrigin";
 
+/** NSUserDefaults keys for global UI state that persists across launches:
+ *  the thumbnail sidebar visibility and the zoom (mode + fixed level). The
+ *  view mode is intentionally NOT persisted — it is governed by the
+ *  "first-time view mode" preference. */
+static NSString *const kThumbnailsVisibleKey = @"PDFViewerThumbnailsVisible";
+static NSString *const kZoomModeKey          = @"PDFViewerSavedZoomMode";
+static NSString *const kZoomLevelIndexKey    = @"PDFViewerSavedZoomLevelIndex";
+
 /* ── Private method declarations ─────────────────────────────────── */
 
 @interface WindowController ()
-- (void)_buildUI;
 - (void)_configureGORMOutlets;
 - (void)_layoutSubviews;
 - (void)awakeFromNib;
 - (void)_goToPage:(NSInteger)index;
 - (void)_goToPagePushingHistory:(NSInteger)index;
+- (void)_recordJumpToPage:(NSInteger)index;
 - (void)_renderCurrentPage;
 - (void)_updatePageLabel;
-- (void)_selectZoomPopupForFactor:(CGFloat)factor;
 - (void)_selectZoomPopupForMode:(PDFZoomMode)mode;
 - (void)_sizeWindowToPage;
 - (CGFloat)_navbarHeight;
@@ -85,19 +98,34 @@ static NSString *const kWindowOriginKey = @"PDFViewerWindowOrigin";
 - (void)_thumbnailAnimationTick:(NSTimer *)timer;
 - (void)_runSearchForQuery:(NSString *)query;
 - (void)_applySearchResults;
+- (void)_showHighlights;
+- (void)_forgetSearch;
 - (void)_scrollViewDidScroll:(NSNotification *)note;
 - (void)windowDidResize:(NSNotification *)notification;
 - (void)windowDidMove:(NSNotification *)notification;
 - (void)_saveWindowOrigin;
+- (void)_saveUIState;
 - (void)_centerPageView;
 - (void)showInfoPanel:(id)sender;
 - (void)_applyZoomIndex:(NSInteger)idx;
-- (NSInteger)_currentZoomIndex;
 - (CGFloat)_fitWidthZoomFactor;
 - (CGFloat)_fitPageZoomFactor;
+- (void)_updateZoomFactor;
+- (void)_applyZoomMode:(PDFZoomMode)mode;
+- (NSView *)_documentView;
+- (NSString *)_selectedText;
+- (BOOL)_hasSelection;
+- (NSSize)_pageSizeToFit;
+- (void)_redrawDocument;
+- (void)_layoutContinuousView;
+- (void)_scrollContinuousViewToPage:(NSInteger)index;
+- (void)_scrollToTopOfPage;
+- (void)_installClipView;
+- (NSPoint)_freeOriginForFrame:(NSRect)frame visibleArea:(NSRect)visible;
+- (NSSize)_documentAreaWithVerticalScroller:(BOOL)scroller;
+- (void)_syncZoomPopup;
 - (void)_applyFitZoom;
 - (CGFloat)_zoomFactorForLevelIndex:(NSInteger)idx;
-- (NSInteger)_levelIndexForZoomFactor:(CGFloat)factor;
 - (void)_determineInitialStateForDocument:(id)document;
 - (NSDictionary *)_savedStateForPath:(NSString *)path;
 - (void)_saveDocumentState;
@@ -118,14 +146,10 @@ static NSString *const kWindowOriginKey = @"PDFViewerWindowOrigin";
 {
     NSParameterAssert(document != nil);
 
-    /*
-     * Build the window first, then pass it to the designated initialiser
-     * -initWithWindow: — this is the correct path when not using a nib.
-     * Passing nil to -initWithWindowNibName: leaves NSWindowController
-     * in an incomplete state in GNUstep.
-     */
-    /* Create a temporary placeholder window — it will be replaced by
-     * the window loaded from Document.gorm in awakeFromNib. */
+    /* The window is made here and -awakeFromNib puts in it what Document.gorm has.
+     * The one of Document.gorm is not used because it is a panel, which cannot be
+     * the main window: with the Find or the Info panel active, the application
+     * would not know which document is in use. */
     NSRect   frame = NSMakeRect(0, 0, 600, 600);
     NSWindow *win  = [[NSWindow alloc]
         initWithContentRect:frame
@@ -163,18 +187,20 @@ static NSString *const kWindowOriginKey = @"PDFViewerWindowOrigin";
                    name:PDFViewerPreferencesDidChangeNotification
                  object:nil];
 
-    /* Load Document.gorm — awakeFromNib fires after outlets are connected.
-     * The nib contains the real NSPanel which replaces our placeholder window. */
-    if (![NSBundle loadNibNamed:@"Document" owner:self]) {
+    /* Load Document.gorm — awakeFromNib fires after outlets are connected. */
+    NSArray *objects = nil;
+    if (![[NSBundle mainBundle] loadNibNamed:@"Document"
+                                       owner:self
+                             topLevelObjects:&objects]) {
         NSLog(@"[WindowController] ERROR: Could not load Document.gorm");
     }
 
-    /* If the panel is marked "Visible At Launch" in GORM, loading the nib
-     * orders it on-screen at its design position. Hide it now — while still
-     * in -init, before the run loop draws anything — so it doesn't flash
-     * there before -_showAndLoadWindow sizes it and shows it in its final
-     * (saved) position. */
-    [[self window] orderOut:nil];
+    _nibObjects = objects;   /* released with this controller */
+
+    /* It may be marked "Visible At Launch" in GORM, and it is empty now. */
+    for (id object in _nibObjects) {
+        if ([object isKindOfClass:[NSWindow class]]) [object orderOut:nil];
+    }
 
     return self;
 }
@@ -185,28 +211,24 @@ static NSString *const kWindowOriginKey = @"PDFViewerWindowOrigin";
      * multiple times (one per document). Guard against double-init. */
     if (_scrollView != nil) return;
 
-    /* Adopt the nib window — _navbar is always in the nib's panel. */
-    NSWindow *nibWindow = (_navbar != nil) ? [_navbar window] : nil;
-    if (nibWindow != nil && nibWindow != [self window]) {
-        [self setWindow:nibWindow];
-        [nibWindow setDelegate:(id)self];
-        /* Minimum size derived from the toolbar (so it never clips) plus a
-         * minimum visible page area — no arbitrary fixed window size. The
-         * open size itself comes from -_sizeWindowToPage (% height,
-         * proportional width). */
-        CGFloat minW = [_navbar frame].size.width;
-        CGFloat minH = [self _navbarHeight] + kMinPageAreaHeight;
-        [nibWindow setMinSize:NSMakeSize(minW, minH)];
+    /* Take the contents of the window of the nib. */
+    NSWindow *window    = [self window];
+    NSWindow *nibWindow = [_navbar window];
+    if (nibWindow != nil && nibWindow != window) {
+        NSView *content = [nibWindow contentView];
+        [window setContentSize:[content frame].size];
+        [nibWindow setContentView:[[NSView alloc] initWithFrame:[content frame]]];
+        [window setContentView:content];
     }
+    [window setDelegate:(id)self];
 
-    [self _buildUI];
-    [self _selectZoomPopupForFactor:_zoomFactor];
-}
+    /* Minimum size derived from the toolbar (so it never clips) plus a
+     * minimum visible page area — no arbitrary fixed window size. The
+     * open size itself comes from -_sizeWindowToPage (% height,
+     * proportional width). */
+    [window setMinSize:NSMakeSize([_navbar frame].size.width,
+                                  [self _navbarHeight] + kMinPageAreaHeight)];
 
-- (void)_buildUI
-{
-    /* Delegates to _configureGORMOutlets which runs after awakeFromNib
-     * ensures all outlets are connected. */
     [self _configureGORMOutlets];
 }
 
@@ -226,8 +248,7 @@ static NSString *const kWindowOriginKey = @"PDFViewerWindowOrigin";
     [[_zoomPopup lastItem] setTag:PDFZoomModeFitWidth];
     [_zoomPopup addItemWithTitle:@"Fit Page"];
     [[_zoomPopup lastItem] setTag:PDFZoomModeFitPage];
-    /* Select the popup item matching the current zoom (from preferences) */
-    [self _selectZoomPopupForFactor:_zoomFactor];
+    [self _syncZoomPopup];
 
     /* ── Total-pages label: left-align so "of N" isn't clipped ── */
     if (_totalLabel != nil) {
@@ -251,13 +272,8 @@ static NSString *const kWindowOriginKey = @"PDFViewerWindowOrigin";
         [_documentContainer removeFromSuperview];
     }
 
-    _scrollView = [[NSScrollView alloc] initWithFrame:docFrame];
-    CenteredClipView *clipView =
-        [[CenteredClipView alloc] initWithFrame:[[_scrollView contentView] frame]];
-    [_scrollView setContentView:clipView];
-    [_scrollView setHasHorizontalScroller:YES];
-    [_scrollView setHasVerticalScroller:YES];
-    [_scrollView setAutohidesScrollers:YES];
+    _scrollView = [[DocumentScrollView alloc] initWithFrame:docFrame];
+    [self _installClipView];
     [_scrollView setDrawsBackground:YES];
     [_scrollView setBackgroundColor:[NSColor colorWithDeviceWhite:0.55 alpha:1.0]];
     [_scrollView setAutoresizingMask:NSViewWidthSizable | NSViewHeightSizable];
@@ -269,7 +285,6 @@ static NSString *const kWindowOriginKey = @"PDFViewerWindowOrigin";
     [_pageContainer setAutoresizingMask:NSViewNotSizable];
 
     _pageView = [[PDFPageView alloc] initWithFrame:[_pageContainer bounds]];
-    [_pageView setDelegate:(id)self];
     [_pageContainer addSubview:_pageView];
 
     _continuousView = [[PDFContinuousView alloc]
@@ -280,13 +295,6 @@ static NSString *const kWindowOriginKey = @"PDFViewerWindowOrigin";
     } else {
         [_scrollView setDocumentView:_pageContainer];
     }
-
-    [[_scrollView contentView] setPostsBoundsChangedNotifications:YES];
-    [[NSNotificationCenter defaultCenter]
-            addObserver:self
-               selector:@selector(_scrollViewDidScroll:)
-                   name:NSViewBoundsDidChangeNotification
-                 object:[_scrollView contentView]];
 
     /* ── Thumbnail view ──
      * ThumbnailView already contains its own internal NSScrollView+NSTableView,
@@ -318,6 +326,24 @@ static NSString *const kWindowOriginKey = @"PDFViewerWindowOrigin";
 }
 
 
+/** Gives the scroll view a new clip view, and follows its scrolling. */
+- (void)_installClipView
+{
+    NSNotificationCenter *center = [NSNotificationCenter defaultCenter];
+    CenteredClipView     *clip   = [[CenteredClipView alloc]
+        initWithFrame:[[_scrollView contentView] frame]];
+
+    [center removeObserver:self
+                      name:NSViewBoundsDidChangeNotification
+                    object:nil];
+    [_scrollView setContentView:clip];
+    [clip setPostsBoundsChangedNotifications:YES];
+    [center addObserver:self
+               selector:@selector(_scrollViewDidScroll:)
+                   name:NSViewBoundsDidChangeNotification
+                 object:clip];
+}
+
 /* ── Public ── */
 
 - (NSInteger)currentPageIndex
@@ -345,26 +371,34 @@ static NSString *const kWindowOriginKey = @"PDFViewerWindowOrigin";
         _currentPage    = MAX(0, MIN(_pendingInitialPage, pageCount - 1));
         _didInitialLoad = YES;
 
-        /* Size the window to the page's aspect ratio at ~80% of the screen
-         * height (Preview-style), then fit the page into it. This runs while
-         * the window is still hidden; the navbar chrome metrics come from the
-         * loaded nib, so they are valid even before the window is shown. */
+        /* Size the window to the page's aspect ratio at kWindowHeightFraction
+         * of the screen height (it adds the sidebar width when the thumbnails
+         * are shown). Runs while the window is still hidden; the navbar chrome
+         * metrics come from the loaded nib, so they are valid before showing. */
         [self _sizeWindowToPage];
-        _zoomMode   = PDFZoomModeFitPage;
-        _zoomFactor = [self _fitPageZoomFactor];
-        [self _selectZoomPopupForMode:PDFZoomModeFitPage];
+
+        /* Apply the restored zoom (mode + level) against the final document
+         * area, and reflect it in the popup. */
+        [self _updateZoomFactor];
+        [self _syncZoomPopup];
     } else {
         /* Revert: keep the current position and zoom, clamped. */
         _currentPage = MAX(0, MIN(_currentPage, pageCount - 1));
     }
 
-    [[PDFPageCache sharedCache] invalidateAll];
+    /* The file may have changed since its pages were drawn. */
+    [[PDFPageCache sharedCache]
+        invalidateEntriesForDocumentPath:[_pdfDocument filePath]];
+    [self _forgetSearch];   /* the matches were those of the previous contents */
+    [self synchronizeWindowTitleWithDocumentName];
+
+    [_thumbnailView reloadWithDocument:_pdfDocument];
+    [_thumbnailView selectPageAtIndex:_currentPage];
 
     if (_viewMode == PDFViewModeContinuous) {
-        [_continuousView loadDocument:_pdfDocument zoomFactor:_zoomFactor];
-        [_continuousView scrollToPageIndex:_currentPage];
+        [self _layoutContinuousView];
+        [self _scrollContinuousViewToPage:_currentPage];
     } else {
-        [_thumbnailView reloadWithDocument:_pdfDocument];
         [self _renderCurrentPage];
     }
 
@@ -372,10 +406,7 @@ static NSString *const kWindowOriginKey = @"PDFViewerWindowOrigin";
 
     /* Give keyboard focus to the document view immediately after loading
      * so navigation keys work without requiring a click first. */
-    NSView *focusView = (_viewMode == PDFViewModeContinuous)
-                        ? (NSView *)_continuousView
-                        : (NSView *)_pageView;
-    [[self window] makeFirstResponder:focusView];
+    [[self window] makeFirstResponder:[self _documentView]];
 }
 
 /* ── Actions ── */
@@ -390,7 +421,14 @@ static NSString *const kWindowOriginKey = @"PDFViewerWindowOrigin";
 
 - (IBAction)goToPageFromField:(id)sender
 {
-    [self _goToPagePushingHistory:[_pageField integerValue] - 1];
+    NSInteger  page    = 0;
+    NSScanner *scanner = [NSScanner scannerWithString:[_pageField stringValue]];
+    if ([scanner scanInteger:&page] && [scanner isAtEnd]) {
+        [self _goToPagePushingHistory:page - 1];   /* the nearest that exists */
+    } else {
+        NSBeep();
+    }
+    [self _updatePageLabel];   /* the field shows the page there is, not the text */
 }
 
 /* ── Navigation history ── */
@@ -411,10 +449,7 @@ static NSString *const kWindowOriginKey = @"PDFViewerWindowOrigin";
     [self _goToPage:page];
 }
 
-/**
- * Navigates to a page and records it in the history stack.
- * Truncates any forward history when navigating to a new position.
- */
+/** Goes to a page, or to the nearest that exists, so that Back returns here. */
 - (void)_goToPagePushingHistory:(NSInteger)index
 {
     PDFDocument *doc = _pdfDocument;
@@ -423,6 +458,13 @@ static NSString *const kWindowOriginKey = @"PDFViewerWindowOrigin";
     NSInteger clamped = MAX(0, MIN(index, [doc pageCount] - 1));
     if (clamped == _currentPage) return;
 
+    [self _recordJumpToPage:clamped];
+    [self _goToPage:clamped];
+}
+
+/** Adds to the history the step from the present page to another one. */
+- (void)_recordJumpToPage:(NSInteger)index
+{
     /* Truncate forward history */
     if (_navHistoryIndex < (NSInteger)[_navHistory count] - 1) {
         [_navHistory removeObjectsInRange:
@@ -436,7 +478,7 @@ static NSString *const kWindowOriginKey = @"PDFViewerWindowOrigin";
         [_navHistory addObject:@(_currentPage)];
     }
 
-    [_navHistory addObject:@(clamped)];
+    [_navHistory addObject:@(index)];
     _navHistoryIndex = (NSInteger)[_navHistory count] - 1;
 
     /* Cap history at 100 entries */
@@ -444,8 +486,6 @@ static NSString *const kWindowOriginKey = @"PDFViewerWindowOrigin";
         [_navHistory removeObjectAtIndex:0];
         _navHistoryIndex--;
     }
-
-    [self _goToPage:clamped];
 }
 
 - (IBAction)zoomChanged:(id)sender
@@ -464,154 +504,201 @@ static NSString *const kWindowOriginKey = @"PDFViewerWindowOrigin";
 
     NSInteger idx = [_zoomPopup indexOfSelectedItem];
     if (idx >= 0 && idx < kZoomLevelCount) {
-        _zoomMode       = PDFZoomModeFixed;
-        _zoomLevelIndex = idx;
-        _zoomFactor     = [self _zoomFactorForLevelIndex:idx];
-        /* No cache wipe: entries are keyed by (document, page, width), so a
-         * new zoom renders under a new key and previously rendered levels
-         * stay available for instant revisits. NSCache bounds total memory. */
-
-        if (_viewMode == PDFViewModeContinuous) {
-            PDFDocument *doc = _pdfDocument;
-            [_continuousView loadDocument:doc zoomFactor:_zoomFactor];
-            [_continuousView scrollToPageIndex:_currentPage];
-        } else {
-            [self _renderCurrentPage];
-        }
+        [self _applyZoomIndex:idx];
+    } else {
+        /* The separator line: it is not a zoom, so show the current one. */
+        [self _syncZoomPopup];
     }
 }
 
 - (IBAction)zoomFitWidth:(id)sender
 {
-    _zoomMode   = PDFZoomModeFitWidth;
-    _zoomFactor = [self _fitWidthZoomFactor];
-    [[PDFPageCache sharedCache] invalidateAll];
-
-    /* Select "Fit Width" in popup */
-    for (NSInteger i = 0; i < (NSInteger)[[_zoomPopup itemArray] count]; i++) {
-        if ([[_zoomPopup itemAtIndex:i] tag] == PDFZoomModeFitWidth) {
-            [_zoomPopup selectItemAtIndex:i];
-            break;
-        }
-    }
-
-    if (_viewMode == PDFViewModeContinuous) {
-        [_continuousView loadDocument:_pdfDocument zoomFactor:_zoomFactor];
-        [_continuousView scrollToPageIndex:_currentPage];
-    } else {
-        [self _renderCurrentPage];
-    }
+    [self _applyZoomMode:PDFZoomModeFitWidth];
 }
 
 - (IBAction)zoomFitPage:(id)sender
 {
-    _zoomMode   = PDFZoomModeFitPage;
-    _zoomFactor = [self _fitPageZoomFactor];
-    [[PDFPageCache sharedCache] invalidateAll];
-
-    for (NSInteger i = 0; i < (NSInteger)[[_zoomPopup itemArray] count]; i++) {
-        if ([[_zoomPopup itemAtIndex:i] tag] == PDFZoomModeFitPage) {
-            [_zoomPopup selectItemAtIndex:i];
-            break;
-        }
-    }
-
+    [self _applyZoomMode:PDFZoomModeFitPage];
     if (_viewMode == PDFViewModeContinuous) {
-        [_continuousView loadDocument:_pdfDocument zoomFactor:_zoomFactor];
-        [_continuousView scrollToPageIndex:_currentPage];
-    } else {
-        [self _renderCurrentPage];
+        [self _scrollContinuousViewToPage:_currentPage];   /* the whole of it */
     }
+}
+
+/** Room for the document, with or without the vertical scroller. It comes from
+ *  the size of the scroll view and not from what is visible now, for that
+ *  depends on the scrollers that the previous zoom needed. */
+- (NSSize)_documentAreaWithVerticalScroller:(BOOL)scroller
+{
+    NSSize area = [_scrollView areaWithVerticalScroller:scroller
+                                     horizontalScroller:NO];
+    if (_viewMode == PDFViewModeContinuous) {
+        NSSize margins = [PDFContinuousView pageMargins];
+        area.width  -= margins.width;
+        area.height -= margins.height;
+    }
+    /* The images are rounded up to whole pixels: keep them from taking one more. */
+    area.width  = floor(area.width)  - 0.01;
+    area.height = floor(area.height) - 0.01;
+    return area;
 }
 
 - (CGFloat)_fitWidthZoomFactor
 {
     if (_pdfDocument == nil) return 1.0;
-    NSSize   pageSize  = [_pdfDocument pageSizeAtIndex:_currentPage];
-    CGFloat  clipWidth = [[_scrollView contentView] bounds].size.width;
-    if (pageSize.width <= 0.0 || clipWidth <= 0.0) return 1.0;
-    return clipWidth / pageSize.width;
+    NSSize pageSize = [self _pageSizeToFit];
+    if (pageSize.width <= 0.0) return 1.0;
+
+    /* Without the vertical scroller, if the whole document fits that way. */
+    NSSize  area   = [self _documentAreaWithVerticalScroller:NO];
+    CGFloat factor = area.width / pageSize.width;
+    BOOL    single = (_viewMode == PDFViewModeSinglePage ||
+                      [_pdfDocument pageCount] == 1);
+    if (!single || pageSize.height * factor > area.height) {
+        area   = [self _documentAreaWithVerticalScroller:YES];
+        factor = area.width / pageSize.width;
+    }
+    return (factor > 0.0) ? factor : 1.0;
 }
 
 - (CGFloat)_fitPageZoomFactor
 {
     if (_pdfDocument == nil) return 1.0;
-    NSSize  pageSize = [_pdfDocument pageSizeAtIndex:_currentPage];
-    NSSize  clipSize = [[_scrollView contentView] bounds].size;
+    NSSize pageSize = [self _pageSizeToFit];
     if (pageSize.width <= 0.0 || pageSize.height <= 0.0) return 1.0;
 
-    CGFloat scaleW = clipSize.width  / pageSize.width;
-    CGFloat scaleH = clipSize.height / pageSize.height;
-    return MIN(scaleW, scaleH);
+    BOOL    scroller = (_viewMode == PDFViewModeContinuous &&
+                        [_pdfDocument pageCount] > 1);
+    NSSize  area     = [self _documentAreaWithVerticalScroller:scroller];
+    CGFloat factor   = MIN(area.width  / pageSize.width,
+                           area.height / pageSize.height);
+    return (factor > 0.0) ? factor : 1.0;
 }
 
 - (void)_applyFitZoom
 {
     if (_zoomMode == PDFZoomModeFixed) return;
 
-    CGFloat newFactor = (_zoomMode == PDFZoomModeFitWidth)
-                        ? [self _fitWidthZoomFactor]
-                        : [self _fitPageZoomFactor];
-
-    if (fabs(newFactor - _zoomFactor) < 0.001) return;
-
-    _zoomFactor = newFactor;
-    [[PDFPageCache sharedCache] invalidateAll];
-
-    if (_viewMode == PDFViewModeContinuous) {
-        [_continuousView loadDocument:_pdfDocument zoomFactor:_zoomFactor];
-    } else {
-        [self _renderCurrentPage];
+    CGFloat before = _zoomFactor;
+    [self _updateZoomFactor];
+    if (fabs(before - _zoomFactor) < 0.001) {
+        _zoomFactor = before;
+        return;
     }
+    [self _redrawDocument];
+}
+
+/** Works out the factor again, from the mode in use and, in the fit modes, from
+ *  the window and the page there are now. */
+- (void)_updateZoomFactor
+{
+    switch (_zoomMode) {
+        case PDFZoomModeFitWidth: _zoomFactor = [self _fitWidthZoomFactor]; break;
+        case PDFZoomModeFitPage:  _zoomFactor = [self _fitPageZoomFactor];  break;
+        case PDFZoomModeFixed:
+            _zoomFactor = [self _zoomFactorForLevelIndex:_zoomLevelIndex];
+            break;
+    }
+}
+
+/** The page that a fit mode has to fit: the one shown, or in Continuous, where
+ *  all have the same zoom, one as large as any of them. */
+- (NSSize)_pageSizeToFit
+{
+    return (_viewMode == PDFViewModeContinuous)
+           ? [_pdfDocument largestPageSize]
+           : [_pdfDocument pageSizeAtIndex:_currentPage];
+}
+
+/** The view that shows the document in the present mode. */
+- (NSView *)_documentView
+{
+    return (_viewMode == PDFViewModeContinuous) ? (NSView *)_continuousView
+                                                : (NSView *)_pageView;
+}
+
+/** Shows the document with the present zoom, at the place where it was. */
+- (void)_redrawDocument
+{
+    if (_viewMode == PDFViewModeContinuous) {
+        [self _layoutContinuousView];   /* it keeps the selection itself */
+        return;
+    }
+
+    NSRect  selection = [_pageView selectionRect];
+    CGFloat before    = [[_pageView pageImage] size].width;
+    [self _renderCurrentPage];
+    if (!NSIsEmptyRect(selection) && before > 0.0) {
+        /* The selection stays on the same words. */
+        CGFloat scale = [[_pageView pageImage] size].width / before;
+        [_pageView setHighlights:nil activeIndex:-1];   /* as on selecting them */
+        [_pageView setSelectionRect:
+            NSMakeRect(NSMinX(selection)  * scale, NSMinY(selection)   * scale,
+                       NSWidth(selection) * scale, NSHeight(selection) * scale)];
+    }
+}
+
+/* The next two move the document themselves, so the page in the middle of the
+ * window must not become the current one meanwhile: see _scrollViewDidScroll: */
+
+- (void)_layoutContinuousView
+{
+    _movingDocument = YES;
+    [_continuousView loadDocument:_pdfDocument zoomFactor:_zoomFactor];
+    _movingDocument = NO;
+}
+
+- (void)_scrollContinuousViewToPage:(NSInteger)index
+{
+    _movingDocument = YES;
+    [_continuousView scrollToPageIndex:index];
+    _movingDocument = NO;
 }
 
 - (void)_applyZoomIndex:(NSInteger)idx
 {
     if (idx < 0 || idx >= kZoomLevelCount) return;
 
-    _zoomMode       = PDFZoomModeFixed;
     _zoomLevelIndex = idx;
-    _zoomFactor     = [self _zoomFactorForLevelIndex:idx];
-    [_zoomPopup selectItemAtIndex:idx];
+    [self _applyZoomMode:PDFZoomModeFixed];
+}
 
-    /* No cache wipe — see zoomChanged: keyed by (document, page, width). */
-
-    if (_viewMode == PDFViewModeContinuous) {
-        PDFDocument *doc = _pdfDocument;
-        [_continuousView loadDocument:doc zoomFactor:_zoomFactor];
-        [_continuousView scrollToPageIndex:_currentPage];
-    } else {
-        [self _renderCurrentPage];
-    }
+/* The cache is not emptied: its images are kept by width, so those of the
+ * other zooms stay ready for when the user goes back to them. */
+- (void)_applyZoomMode:(PDFZoomMode)mode
+{
+    _zoomMode = mode;
+    [self _updateZoomFactor];
+    [self _syncZoomPopup];
+    [self _redrawDocument];
 }
 
 - (IBAction)zoomIn:(id)sender
 {
-    NSInteger idx = [self _currentZoomIndex] + 1;
-    [self _applyZoomIndex:idx];
+    /* The first level above the present zoom, which in the fit modes is
+     * between two of them. */
+    CGFloat now = _zoomFactor * 1.001;
+    for (NSInteger i = 0; i < kZoomLevelCount; i++) {
+        if ([self _zoomFactorForLevelIndex:i] > now) {
+            [self _applyZoomIndex:i];
+            return;
+        }
+    }
 }
 
 - (IBAction)zoomOut:(id)sender
 {
-    NSInteger idx = [self _currentZoomIndex] - 1;
-    [self _applyZoomIndex:idx];
+    CGFloat now = _zoomFactor * 0.999;
+    for (NSInteger i = kZoomLevelCount - 1; i >= 0; i--) {
+        if ([self _zoomFactorForLevelIndex:i] < now) {
+            [self _applyZoomIndex:i];
+            return;
+        }
+    }
 }
 
 - (IBAction)zoomReset:(id)sender
 {
     [self _applyZoomIndex:kDefaultZoomIndex];
-}
-
-- (NSInteger)_currentZoomIndex
-{
-    /* Find the level matching the current rendering factor (accounting for
-     * the 100% calibration). In Fit modes _zoomFactor is non-standard, so
-     * fall back to the last known fixed level for stepping. */
-    NSInteger idx = [self _levelIndexForZoomFactor:_zoomFactor];
-    if (idx >= 0) {
-        return idx;
-    }
-    return _zoomLevelIndex;
 }
 
 /** Rendering factor for a logical zoom level, including the 100% calibration. */
@@ -620,22 +707,6 @@ static NSString *const kWindowOriginKey = @"PDFViewerWindowOrigin";
     NSInteger clamped = MAX(0, MIN(idx, kZoomLevelCount - 1));
     return kZoomLevels[clamped] * PDFViewerScaleCalibration();
 }
-
-/** Inverse of -_zoomFactorForLevelIndex: — returns the matching level index,
- *  or -1 when @a factor does not correspond to a standard zoom level. */
-- (NSInteger)_levelIndexForZoomFactor:(CGFloat)factor
-{
-    CGFloat cal = PDFViewerScaleCalibration();
-    if (cal <= 0.0) cal = 1.0;
-    CGFloat logical = factor / cal;
-    for (NSInteger i = 0; i < kZoomLevelCount; i++) {
-        if (fabs(kZoomLevels[i] - logical) < 0.001) {
-            return i;
-        }
-    }
-    return -1;
-}
-
 
 /* ── Edit menu — Find ── */
 
@@ -655,7 +726,7 @@ static NSString *const kWindowOriginKey = @"PDFViewerWindowOrigin";
     if ([query length] == 0) return;
 
     /* If query changed since last search, start fresh */
-    if (_searchResults == nil) {
+    if (_searchResults == nil || ![query isEqualToString:_searchQuery]) {
         [self _runSearchForQuery:query];
         return;
     }
@@ -672,7 +743,7 @@ static NSString *const kWindowOriginKey = @"PDFViewerWindowOrigin";
     NSString *query = [[FindPanel sharedPanel] searchString];
     if ([query length] == 0) return;
 
-    if (_searchResults == nil) {
+    if (_searchResults == nil || ![query isEqualToString:_searchQuery]) {
         [self _runSearchForQuery:query];
         return;
     }
@@ -684,56 +755,82 @@ static NSString *const kWindowOriginKey = @"PDFViewerWindowOrigin";
     [self _applySearchResults];
 }
 
-- (IBAction)clearSearch:(id)sender
+- (void)_forgetSearch
 {
     _searchResults = nil;
-    _searchIndex = -1;
+    _searchQuery   = nil;
+    _searchIndex   = -1;
     [_pageView clearHighlightsAndSelection];
     [_continuousView clearHighlightsAndSelection];
+}
+
+- (IBAction)clearSearch:(id)sender
+{
+    [self _forgetSearch];
     [[FindPanel sharedPanel] setStatusText:@""];
 }
 
-/* ── Edit menu — Copy ── */
+/* ── Selection — Edit → Copy, Find → Enter Selection and Jump To Selection ── */
 
-- (IBAction)copySelectedText:(id)sender
+- (BOOL)_hasSelection
 {
-    NSString *text = nil;
+    return (_viewMode == PDFViewModeContinuous)
+           ? !NSIsEmptyRect([_continuousView selectionRectInPageCoords])
+           : !NSIsEmptyRect([_pageView selectionRect]);
+}
 
-    if (_viewMode == PDFViewModeSinglePage) {
-        /* Selection rect comes from PDFPageView — handled via delegate below */
+/** The words under the selection; nil when there are none. */
+- (NSString *)_selectedText
+{
+    if (![self _hasSelection]) return nil;
+
+    BOOL      continuous = (_viewMode == PDFViewModeContinuous);
+    NSInteger index      = continuous ? [_continuousView selectionPageIndex]
+                                      : _currentPage;
+    NSRect    rect       = continuous ? [_continuousView selectionRectInPageCoords]
+                                      : [_pageView selectionRect];
+
+    return [[_pdfDocument pageAtIndex:index] textInRect:rect
+                                             zoomFactor:_zoomFactor];
+}
+
+- (IBAction)copy:(id)sender
+{
+    NSString *text = [self _selectedText];
+    if ([text length] == 0) {
+        NSBeep();   /* what was copied before is left alone */
         return;
     }
-
-    /* Continuous mode: read selection from PDFContinuousView */
-    NSInteger selPage = [_continuousView selectionPageIndex];
-    if (selPage < 0) return;
-
-    NSRect selRect = [_continuousView selectionRectInPageCoords];
-    if (NSIsEmptyRect(selRect)) return;
-
-    PDFPage *page = [_pdfDocument pageAtIndex:selPage];
-    if (page == nil) return;
-
-    text = [page textInRect:selRect zoomFactor:_zoomFactor];
-    if ([text length] == 0) return;
 
     NSPasteboard *pb = [NSPasteboard generalPasteboard];
     [pb declareTypes:[NSArray arrayWithObject:NSStringPboardType] owner:nil];
     [pb setString:text forType:NSStringPboardType];
 }
 
-/* PDFPageView calls this when the user finishes a drag-selection (Single Page). */
-- (void)pageView:(id)pageView didSelectRect:(NSRect)rect
+/** Enter Selection: the selected text becomes the one to find. */
+- (IBAction)performFindPanelAction:(id)sender
 {
-    PDFPage *page = [_pdfDocument pageAtIndex:_currentPage];
-    if (page == nil) return;
+    NSString *text = [self _selectedText];
+    if ([text length] == 0) {
+        NSBeep();
+        return;
+    }
+    [[FindPanel sharedPanel] setSearchString:
+        [text stringByReplacingOccurrencesOfString:@"\n" withString:@" "]];
+}
 
-    NSString *text = [page textInRect:rect zoomFactor:_zoomFactor];
-    if ([text length] == 0) return;
-
-    NSPasteboard *pb = [NSPasteboard generalPasteboard];
-    [pb declareTypes:[NSArray arrayWithObject:NSStringPboardType] owner:nil];
-    [pb setString:text forType:NSStringPboardType];
+/** Jump To Selection: shows the selection, or else the match found last. */
+- (IBAction)centerSelectionInVisibleArea:(id)sender
+{
+    if ([self _hasSelection]) {
+        if (_viewMode == PDFViewModeContinuous) {
+            [_continuousView scrollSelectionToVisible];
+        } else {
+            [_pageView scrollSelectionToVisible];
+        }
+    } else if (_searchIndex >= 0) {
+        [self _applySearchResults];
+    }
 }
 
 /* ── Display menu ── */
@@ -752,12 +849,12 @@ static NSString *const kWindowOriginKey = @"PDFViewerWindowOrigin";
      * GNUstep resets the content view when setDocumentView: is called,
      * so we must set our custom clip view first, then attach the document.
      */
-    CenteredClipView *cv = [[CenteredClipView alloc]
-                               initWithFrame:[[_scrollView contentView] frame]];
-    [cv setBackgroundColor:[NSColor colorWithDeviceWhite:0.55 alpha:1.0]];
-    [_scrollView setContentView:cv];
+    [self _installClipView];
+    [[_scrollView contentView]
+        setBackgroundColor:[NSColor colorWithDeviceWhite:0.55 alpha:1.0]];
     [_scrollView setDocumentView:_pageContainer];
 
+    [self _updateZoomFactor];
     [self _renderCurrentPage];  /* calls _centerPageView internally */
     [self _updatePageLabel];
     [_thumbnailView selectPageAtIndex:_currentPage];
@@ -774,9 +871,11 @@ static NSString *const kWindowOriginKey = @"PDFViewerWindowOrigin";
 
     [_scrollView setDocumentView:_continuousView];
 
-    PDFDocument *doc = _pdfDocument;
-    [_continuousView loadDocument:doc zoomFactor:_zoomFactor];
-    [_continuousView scrollToPageIndex:pageToShow];
+    [self _updateZoomFactor];
+    [self _layoutContinuousView];
+    [self _showHighlights];
+    _currentPage = pageToShow;
+    [self _scrollContinuousViewToPage:pageToShow];
 
     [self _updatePageLabel];
     [_thumbnailView selectPageAtIndex:pageToShow];
@@ -865,60 +964,77 @@ static NSString *const kWindowOriginKey = @"PDFViewerWindowOrigin";
     }
 }
 
+/** Document → Close */
+- (IBAction)close:(id)sender
+{
+    [[self window] performClose:sender];
+}
+
 /* ── Menu validation ── */
 
+/* The selectors are compared with sel_isEqual(): in GNUstep two selectors with
+ * the same name may be different pointers. */
 - (BOOL)validateMenuItem:(NSMenuItem *)menuItem
 {
     SEL action = [menuItem action];
     PDFDocument *doc = _pdfDocument;
 
-    if (action == @selector(goToFirstPage:) ||
-        action == @selector(goToPreviousPage:)) {
+    if (sel_isEqual(action, @selector(goToFirstPage:)) ||
+        sel_isEqual(action, @selector(goToPreviousPage:))) {
         return (doc != nil && _currentPage > 0);
     }
 
-    if (action == @selector(goToNextPage:) ||
-        action == @selector(goToLastPage:)) {
+    if (sel_isEqual(action, @selector(goToNextPage:)) ||
+        sel_isEqual(action, @selector(goToLastPage:))) {
         return (doc != nil && _currentPage < [doc pageCount] - 1);
     }
 
-    if (action == @selector(goBack:)) {
+    if (sel_isEqual(action, @selector(goBack:))) {
         return (_navHistoryIndex > 0);
     }
 
-    if (action == @selector(goForward:)) {
+    if (sel_isEqual(action, @selector(goForward:))) {
         return (_navHistoryIndex < (NSInteger)[_navHistory count] - 1);
     }
 
-    if (action == @selector(zoomFitWidth:)) {
+    if (sel_isEqual(action, @selector(zoomFitWidth:))) {
         [menuItem setState:(_zoomMode == PDFZoomModeFitWidth) ? NSOnState : NSOffState];
         return (doc != nil);
     }
 
-    if (action == @selector(zoomFitPage:)) {
+    if (sel_isEqual(action, @selector(zoomFitPage:))) {
         [menuItem setState:(_zoomMode == PDFZoomModeFitPage) ? NSOnState : NSOffState];
         return (doc != nil);
     }
 
-    if (action == @selector(findNext:) ||
-        action == @selector(findPrevious:)) {
+    if (sel_isEqual(action, @selector(copy:)) ||
+        sel_isEqual(action, @selector(performFindPanelAction:))) {
+        return [self _hasSelection];
+    }
+
+    if (sel_isEqual(action, @selector(centerSelectionInVisibleArea:))) {
+        return ([self _hasSelection] || _searchIndex >= 0);
+    }
+
+    if (sel_isEqual(action, @selector(findNext:)) ||
+        sel_isEqual(action, @selector(findPrevious:))) {
         return (doc != nil);
     }
 
-    if (action == @selector(toggleThumbnails:)) {
+    if (sel_isEqual(action, @selector(toggleThumbnails:))) {
         [menuItem setTitle:_thumbnailsVisible
                             ? @"Hide Thumbnails"
                             : @"Show Thumbnails"];
         return (doc != nil);
     }
 
-    if (action == @selector(setSinglePageMode:)) {
+    if (sel_isEqual(action, @selector(setSinglePageMode:))) {
         [menuItem setState:(_viewMode == PDFViewModeSinglePage)
                            ? NSOnState : NSOffState];
         return (doc != nil);
     }
 
-    if (action == @selector(setContinuousMode:)) {
+    if (sel_isEqual(action, @selector(setContinuousMode:))) {
         [menuItem setState:(_viewMode == PDFViewModeContinuous)
                            ? NSOnState : NSOffState];
         return (doc != nil);
@@ -942,7 +1058,8 @@ static NSString *const kWindowOriginKey = @"PDFViewerWindowOrigin";
         PDFPage *page = [doc pageAtIndex:p];
         if (page == nil) continue;
 
-        NSArray *rects = [page findText:query zoomFactor:_zoomFactor];
+        /* In points, so that they are good for any zoom */
+        NSArray *rects = [page findText:query zoomFactor:1.0];
         for (NSValue *rectVal in rects) {
             [allResults addObject:@{
                 @"page" : @(p),
@@ -952,12 +1069,13 @@ static NSString *const kWindowOriginKey = @"PDFViewerWindowOrigin";
     }
 
     _searchResults = [allResults copy];
+    _searchQuery   = [query copy];
     NSInteger count = (NSInteger)[_searchResults count];
 
     if (count == 0) {
         _searchIndex = -1;
         [[FindPanel sharedPanel] setStatusText:@"No matches found."];
-        [_pageView setHighlights:nil activeIndex:-1];
+        [self _showHighlights];
         return;
     }
 
@@ -982,21 +1100,6 @@ static NSString *const kWindowOriginKey = @"PDFViewerWindowOrigin";
     NSDictionary *active = _searchResults[(NSUInteger)_searchIndex];
     NSInteger targetPage = [active[@"page"] integerValue];
 
-    /* Collect all rects on the target page for highlighting */
-    NSMutableArray *pageRects  = [NSMutableArray array];
-    NSInteger       activeInPage = 0;
-    NSInteger       idx = 0;
-
-    for (NSDictionary *result in _searchResults) {
-        if ([result[@"page"] integerValue] == targetPage) {
-            [pageRects addObject:result[@"rect"]];
-            if (idx == _searchIndex) {
-                activeInPage = (NSInteger)[pageRects count] - 1;
-            }
-        }
-        idx++;
-    }
-
     [[FindPanel sharedPanel] setStatusText:
         [NSString stringWithFormat:@"Match %ld of %ld",
          (long)(_searchIndex + 1), (long)total]];
@@ -1005,25 +1108,66 @@ static NSString *const kWindowOriginKey = @"PDFViewerWindowOrigin";
         if (targetPage != _currentPage) {
             [self _goToPagePushingHistory:targetPage];
         }
-        [_pageView setHighlights:pageRects activeIndex:activeInPage];
+        [self _showHighlights];
         [_pageView scrollActiveHighlightToVisible];
 
     } else {
         /* Continuous mode — navigate and draw highlight overlays */
         if (targetPage != _currentPage) {
+            [self _recordJumpToPage:targetPage];
             _currentPage = targetPage;
             [self _updatePageLabel];
             if (_thumbnailsVisible) {
                 [_thumbnailView selectPageAtIndex:targetPage];
             }
         }
-        [_continuousView setSearchResults:_searchResults
-                              activeIndex:_searchIndex];
+        [self _showHighlights];
         [_continuousView scrollActiveSearchResultToVisible];
     }
 }
 
+/** Gives the visible view the matches it has to mark, at the current zoom;
+ *  in Single Page, only those of the page that is shown. */
+- (void)_showHighlights
+{
+    if (_viewMode == PDFViewModeContinuous) {
+        [_continuousView setSearchResults:_searchResults
+                              activeIndex:_searchIndex];
+        return;
+    }
 
+    NSMutableArray *rects  = [NSMutableArray array];
+    NSInteger       active = -1;
+    NSInteger       idx    = 0;
+
+    for (NSDictionary *result in _searchResults) {
+        if ([result[@"page"] integerValue] == _currentPage) {
+            NSRect r = [result[@"rect"] rectValue];
+            if (idx == _searchIndex) active = (NSInteger)[rects count];
+            [rects addObject:[NSValue valueWithRect:
+                NSMakeRect(r.origin.x   * _zoomFactor, r.origin.y    * _zoomFactor,
+                           r.size.width * _zoomFactor, r.size.height * _zoomFactor)]];
+        }
+        idx++;
+    }
+    [_pageView setHighlights:([rects count] > 0 ? rects : nil) activeIndex:active];
+}
+
+
+/* NSWindowController only does this for windows it loaded itself from a nib,
+ * and this one takes its window from Document.gorm later (see awakeFromNib). */
+- (void)synchronizeWindowTitleWithDocumentName
+{
+    NSDocument *document = [self document];
+    if (document == nil) return;
+
+    NSString *file = [document fileName];
+    if (file != nil) {
+        [[self window] setRepresentedFilename:file];
+    }
+    [[self window] setTitle:
+        [self windowTitleForDocumentDisplayName:[document displayName]]];
+}
 
 - (NSString *)windowTitleForDocumentDisplayName:(NSString *)name
 {
@@ -1095,8 +1239,7 @@ static NSString *const kWindowOriginKey = @"PDFViewerWindowOrigin";
         } else {
             /* Continuous mode: reload so pages re-center horizontally
              * within the new scroll view width */
-            [_continuousView loadDocument:_pdfDocument zoomFactor:_zoomFactor];
-            [_continuousView scrollToPageIndex:_currentPage];
+            [self _layoutContinuousView];
         }
     }
 }
@@ -1113,11 +1256,8 @@ static NSString *const kWindowOriginKey = @"PDFViewerWindowOrigin";
 {
     /* Restore keyboard focus to the document view when window gains focus */
     if (_pdfDocument == nil) return;
-    NSView *focusView = (_viewMode == PDFViewModeContinuous)
-                        ? (NSView *)_continuousView
-                        : (NSView *)_pageView;
-    if ([[self window] firstResponder] != focusView) {
-        [[self window] makeFirstResponder:focusView];
+    if ([[self window] firstResponder] != [self _documentView]) {
+        [[self window] makeFirstResponder:[self _documentView]];
     }
 }
 
@@ -1125,15 +1265,7 @@ static NSString *const kWindowOriginKey = @"PDFViewerWindowOrigin";
 
 - (void)thumbnailView:(id)tv didSelectPageAtIndex:(NSInteger)index
 {
-    if (_viewMode == PDFViewModeContinuous) {
-        /* In continuous mode scroll to the selected page without
-         * changing the zoom or reloading the document */
-        _currentPage = index;
-        [_continuousView scrollToPageIndex:index];
-        [self _updatePageLabel];
-    } else {
-        [self _goToPage:index];
-    }
+    [self _goToPagePushingHistory:index];
 }
 
 /* ── Private ── */
@@ -1149,13 +1281,11 @@ static NSString *const kWindowOriginKey = @"PDFViewerWindowOrigin";
     _currentPage = clamped;
 
     if (_viewMode == PDFViewModeContinuous) {
-        [_continuousView scrollToPageIndex:_currentPage];
+        [self _scrollContinuousViewToPage:_currentPage];
     } else {
-        /* Clear search highlights when navigating manually */
-        if (_searchResults == nil) {
-            [_pageView clearHighlightsAndSelection];
-        }
+        [self _updateZoomFactor];   /* in the fit modes, for the size of this page */
         [self _renderCurrentPage];
+        [self _scrollToTopOfPage];
     }
 
     [self _updatePageLabel];
@@ -1167,44 +1297,15 @@ static NSString *const kWindowOriginKey = @"PDFViewerWindowOrigin";
 
 - (void)_renderCurrentPage
 {
-    /* Get PDFDocument directly from the PDFViewerDocument.
-     * _pdfDocument ivar may be nil if this is GNUstep's duplicate empty
-     * WindowController — fall back to reading from the document object. */
-    PDFDocument *doc = _pdfDocument;
-    if (doc == nil) {
-        doc = [(PDFViewerDocument *)[self document] pdfDocument];
-        if (doc == nil) {
-                    return;
-        }
-        /* Cache it for future calls */
-        _pdfDocument = doc;
-    }
+    PDFPage *page = [_pdfDocument pageAtIndex:_currentPage];
+    if (page == nil) return;
 
-    PDFPage *page = [doc pageAtIndex:_currentPage];
-    if (page == nil) {
-            return;
-    }
+    CGFloat targetWidth = [page pointSize].width * _zoomFactor;
+    if (targetWidth <= 0.0) return;
 
-    NSSize  pgSize      = [doc pageSizeAtIndex:_currentPage];
-    CGFloat targetWidth = pgSize.width * _zoomFactor;
-
-    if (targetWidth <= 0.0) {
-            return;
-    }
-
-    NSImage *image =
-        [[PDFPageCache sharedCache] cachedImageForPage:page width:targetWidth];
-
-    if (image == nil) {
-        image = [page renderAtWidth:targetWidth];
-        if (image != nil) {
-            [[PDFPageCache sharedCache] cacheImage:image
-                                           forPage:page
-                                             width:targetWidth];
-        }
-    }
-
-    [_pageView setPageImage:image];
+    [_pageView setPageImage:
+        [[PDFPageCache sharedCache] imageForPage:page width:targetWidth]];
+    [self _showHighlights];   /* those of this page, at this zoom */
 
     /* Centre the page within the scroll view's visible area.
      * We resize the PDFPageView to exactly match the image,
@@ -1224,11 +1325,8 @@ static NSString *const kWindowOriginKey = @"PDFViewerWindowOrigin";
                         ? [_pageView.pageImage size]
                         : NSMakeSize(0, 0);
 
-    /* Visible area of the scroll view. We read the clip view bounds directly;
-     * with autohidesScrollers:YES the scroll view manages scroller visibility
-     * itself, so we must NOT toggle scrollers here (doing so mid-layout can
-     * leave a view briefly detached from the hierarchy and crash in
-     * convertRect: during the next display pass). */
+    /* Visible area of the scroll view, once it has the scrollers it needs. */
+    [_scrollView showScrollersForDocumentSize:imageSize];
     NSSize clip = [[_scrollView contentView] bounds].size;
 
     /* Container is exactly the visible area when the page fits, or the page
@@ -1248,6 +1346,13 @@ static NSString *const kWindowOriginKey = @"PDFViewerWindowOrigin";
     [_pageContainer setNeedsDisplay:YES];
 }
 
+/** Single Page: a page that does not fit is shown from its beginning. */
+- (void)_scrollToTopOfPage
+{
+    [_pageContainer scrollPoint:
+        NSMakePoint(NSMinX([_pageContainer visibleRect]), 0.0)];
+}
+
 - (void)_updatePageLabel
 {
     PDFDocument *doc   = _pdfDocument;
@@ -1265,12 +1370,6 @@ static NSString *const kWindowOriginKey = @"PDFViewerWindowOrigin";
 }
 
 
-- (void)_selectZoomPopupForFactor:(CGFloat)factor
-{
-    NSInteger idx = [self _levelIndexForZoomFactor:factor];
-    [_zoomPopup selectItemAtIndex:(idx >= 0) ? idx : kDefaultZoomIndex];
-}
-
 /** Selects the popup item tagged with a fit mode (Fit Width / Fit Page). */
 - (void)_selectZoomPopupForMode:(PDFZoomMode)mode
 {
@@ -1283,14 +1382,24 @@ static NSString *const kWindowOriginKey = @"PDFViewerWindowOrigin";
     }
 }
 
+/** Makes the popup show the zoom in use. */
+- (void)_syncZoomPopup
+{
+    if (_zoomMode == PDFZoomModeFixed) {
+        [_zoomPopup selectItemAtIndex:_zoomLevelIndex];
+    } else {
+        [self _selectZoomPopupForMode:_zoomMode];
+    }
+}
+
 - (CGFloat)_navbarHeight
 {
     return (_navbar != nil) ? [_navbar frame].size.height : kDefaultNavbarHeight;
 }
 
 /**
- * Sizes the document window to the first page's aspect ratio at ~80% of
- * the available screen height (excluding menu bar and dock, and leaving
+ * Sizes the document window to the current page's aspect ratio at
+ * kWindowHeightFraction of the available screen height (excluding menu bar and dock, and leaving
  * room at the bottom for minimised apps), with the
  * width proportional to that height. Combined with Fit Page this lets the
  * page fill the window with little wasted space — mirroring how Preview
@@ -1326,6 +1435,16 @@ static NSString *const kWindowOriginKey = @"PDFViewerWindowOrigin";
     CGFloat pageAreaW = pageAreaH * aspect;
 
     NSRect content = NSMakeRect(0.0, 0.0, pageAreaW, pageAreaH + navbarH);
+
+    /* If the thumbnail sidebar is showing, widen the window by its width so
+     * the document area still matches the page (the sidebar doesn't shrink
+     * the document). */
+    if (_thumbnailsVisible) {
+        content.size.width += kSidebarWidth;
+        _sidebarShift  = kSidebarWidth;   /* for when it is hidden */
+        _sidebarGrowth = kSidebarWidth;
+    }
+
     NSRect frame   = [win frameRectForContentRect:content];
 
     /* Never exceed the visible screen area; honour the window minimum. */
@@ -1350,7 +1469,39 @@ static NSString *const kWindowOriginKey = @"PDFViewerWindowOrigin";
     if (NSMaxX(frame) > NSMaxX(visible))   frame.origin.x = NSMaxX(visible) - frame.size.width;
     if (NSMaxY(frame) > NSMaxY(visible))   frame.origin.y = NSMaxY(visible) - frame.size.height;
 
+    frame.origin = [self _freeOriginForFrame:frame visibleArea:visible];
+
     [win setFrame:frame display:YES];
+    _openedOrigin = [win frame].origin;
+}
+
+/** The origin of the frame, moved down and to the right as many times as needed
+ *  for the window not to cover exactly that of another document. */
+- (NSPoint)_freeOriginForFrame:(NSRect)frame visibleArea:(NSRect)visible
+{
+    const CGFloat step = 20.0;
+    NSInteger     max  = (NSInteger)[[NSApp windows] count];
+    NSRect        r    = frame;
+
+    for (NSInteger tries = 0; tries <= max; tries++) {
+        BOOL taken = NO;
+        for (NSWindow *other in [NSApp windows]) {
+            if (other == [self window] || ![other isVisible] ||
+                ![[other windowController] isKindOfClass:[WindowController class]]) continue;
+            NSRect o = [other frame];
+            if (fabs(NSMinX(o) - NSMinX(r)) < step / 2.0 &&
+                fabs(NSMaxY(o) - NSMaxY(r)) < step / 2.0) {
+                taken = YES;
+                break;
+            }
+        }
+        if (!taken) return r.origin;
+
+        r.origin.x += step;
+        r.origin.y  = MAX(r.origin.y - step, NSMinY(visible));
+        if (NSMaxX(r) > NSMaxX(visible)) r.origin.x = NSMinX(visible);
+    }
+    return frame.origin;
 }
 
 /**
@@ -1366,11 +1517,11 @@ static NSString *const kWindowOriginKey = @"PDFViewerWindowOrigin";
     NSRect visible = (screen != nil) ? [screen visibleFrame] : [win frame];
 
     NSRect   frame = [win frame];
-    CGFloat  delta = kSidebarWidth;
 
     if (showing) {
-        frame.origin.x   -= delta;   /* grow toward the left (where the sidebar is) */
-        frame.size.width += delta;
+        NSRect before = frame;
+        frame.origin.x   -= kSidebarWidth;   /* grow toward the left (where the sidebar is) */
+        frame.size.width += kSidebarWidth;
 
         if (frame.origin.x < visible.origin.x) {
             frame.origin.x = visible.origin.x;
@@ -1378,9 +1529,12 @@ static NSString *const kWindowOriginKey = @"PDFViewerWindowOrigin";
         if (NSMaxX(frame) > NSMaxX(visible)) {
             frame.size.width = NSMaxX(visible) - frame.origin.x;
         }
+        /* There may not have been room for all of it. */
+        _sidebarShift  = before.origin.x - frame.origin.x;
+        _sidebarGrowth = frame.size.width - before.size.width;
     } else {
-        frame.origin.x   += delta;   /* restore previous position/width */
-        frame.size.width -= delta;
+        frame.origin.x   += _sidebarShift;   /* undo what showing it did */
+        frame.size.width -= _sidebarGrowth;
 
         CGFloat minW = [win minSize].width;
         if (frame.size.width < minW) {
@@ -1392,7 +1546,7 @@ static NSString *const kWindowOriginKey = @"PDFViewerWindowOrigin";
 
 - (void)_scrollViewDidScroll:(NSNotification *)note
 {
-    if (_viewMode != PDFViewModeContinuous) return;
+    if (_viewMode != PDFViewModeContinuous || _movingDocument) return;
 
     NSInteger page = [_continuousView currentPageIndex];
     if (page == _currentPage) return;
@@ -1436,6 +1590,26 @@ static NSString *const kWindowOriginKey = @"PDFViewerWindowOrigin";
             _pendingInitialPage = [state[@"page"] integerValue];
         }
     }
+
+    /* Restore the global UI state saved on the last close: thumbnail sidebar
+     * visibility and zoom (mode + fixed level). Not per-document, and the
+     * view mode is deliberately excluded (the preference above governs it). */
+    _thumbnailsVisible = [d boolForKey:kThumbnailsVisibleKey];
+
+    if ([d objectForKey:kZoomModeKey] != nil) {
+        PDFZoomMode m = (PDFZoomMode)[d integerForKey:kZoomModeKey];
+        if (m == PDFZoomModeFixed || m == PDFZoomModeFitWidth ||
+            m == PDFZoomModeFitPage) {
+            _zoomMode = m;
+        }
+        NSInteger idx = [d integerForKey:kZoomLevelIndexKey];
+        if (idx >= 0 && idx < kZoomLevelCount) {
+            _zoomLevelIndex = idx;
+        }
+    } else {
+        /* First ever run: open in Fit Page. */
+        _zoomMode = PDFZoomModeFitPage;
+    }
 }
 
 - (NSDictionary *)_savedStateForPath:(NSString *)path
@@ -1463,7 +1637,23 @@ static NSString *const kWindowOriginKey = @"PDFViewerWindowOrigin";
     if (all == nil) {
         all = [NSMutableDictionary dictionary];
     }
-    all[path] = @{ @"page" : @(_currentPage) };
+    all[path] = @{ @"page"   : @(_currentPage),
+                   @"closed" : @([NSDate timeIntervalSinceReferenceDate]) };
+    while ([all count] > kMaxDocumentStates) {
+        /* Those without a time were saved by an earlier version: they go first. */
+        NSString *oldest     = nil;
+        double    oldestTime = 0.0;
+        for (NSString *key in all) {
+            id     entry = all[key];
+            double time  = [entry isKindOfClass:[NSDictionary class]]
+                         ? [entry[@"closed"] doubleValue] : 0.0;
+            if (oldest == nil || time < oldestTime) {
+                oldest     = key;
+                oldestTime = time;
+            }
+        }
+        [all removeObjectForKey:oldest];
+    }
     [d setObject:all forKey:kDocumentStateKey];
 }
 
@@ -1476,22 +1666,8 @@ static NSString *const kWindowOriginKey = @"PDFViewerWindowOrigin";
 {
     if (_pdfDocument == nil) return;
 
-    if (_zoomMode == PDFZoomModeFixed) {
-        _zoomFactor = [self _zoomFactorForLevelIndex:_zoomLevelIndex];
-    } else if (_zoomMode == PDFZoomModeFitWidth) {
-        _zoomFactor = [self _fitWidthZoomFactor];
-    } else {
-        _zoomFactor = [self _fitPageZoomFactor];
-    }
-
-    [[PDFPageCache sharedCache] invalidateAll];
-
-    if (_viewMode == PDFViewModeContinuous) {
-        [_continuousView loadDocument:_pdfDocument zoomFactor:_zoomFactor];
-        [_continuousView scrollToPageIndex:_currentPage];
-    } else {
-        [self _renderCurrentPage];
-    }
+    [self _updateZoomFactor];
+    [self _redrawDocument];
 }
 
 - (void)windowWillClose:(NSNotification *)notification
@@ -1503,7 +1679,19 @@ static NSString *const kWindowOriginKey = @"PDFViewerWindowOrigin";
     }
     [self _saveDocumentState];
     [self _saveWindowOrigin];
+    [self _saveUIState];
     [[NSUserDefaults standardUserDefaults] synchronize];
+}
+
+/** Saves the global UI state restored on the next launch: thumbnail sidebar
+ *  visibility and zoom (mode + fixed level). The view mode is intentionally
+ *  not saved — it is governed by the "first-time view mode" preference. */
+- (void)_saveUIState
+{
+    NSUserDefaults *d = [NSUserDefaults standardUserDefaults];
+    [d setBool:_thumbnailsVisible forKey:kThumbnailsVisibleKey];
+    [d setInteger:_zoomMode       forKey:kZoomModeKey];
+    [d setInteger:_zoomLevelIndex forKey:kZoomLevelIndexKey];
 }
 
 /** Remembers the current window position so the next document opens there. */
@@ -1516,15 +1704,21 @@ static NSString *const kWindowOriginKey = @"PDFViewerWindowOrigin";
 {
     NSWindow *win = [self window];
     if (win == nil) return;
-    NSPoint origin = [win frame].origin;
-    /* When the sidebar is showing the window was grown leftward by
-     * kSidebarWidth; store the position as if it were hidden, so reopening
-     * (sidebar hidden by default) lands the document where the user left it. */
-    if (_thumbnailsVisible) {
-        origin.x += kSidebarWidth;
+    /* Only a place chosen by the user is remembered, and not the one where the window
+     * was opened: that may be to leave another document in view, and the window
+     * manager may shift it one pixel, which would add up each time. */
+    if (!_moved) {
+        NSPoint origin = [win frame].origin;
+        if (fabs(origin.x - _openedOrigin.x) < 3.0 &&
+            fabs(origin.y - _openedOrigin.y) < 3.0) return;
+        _moved = YES;
     }
+    /* Store the actual window position. The thumbnail sidebar visibility is
+     * persisted too, so on reopen the window is rebuilt with the matching
+     * width and the document lands in the same place — no sidebar adjustment
+     * needed here. */
     [[NSUserDefaults standardUserDefaults]
-        setObject:NSStringFromPoint(origin)
+        setObject:NSStringFromPoint([win frame].origin)
            forKey:kWindowOriginKey];
 }
 

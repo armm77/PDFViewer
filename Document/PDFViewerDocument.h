@@ -1,6 +1,6 @@
 /*
     Project: PDFViewer
-    Copyright (C) 2026 Andres Morales
+    Copyright (C) 2020-2026 Andres Morales
 
     This program is free software; you can redistribute it and/or modify
     it under the terms of the GNU General Public License as published by
@@ -16,7 +16,12 @@
 @private
     PDFDocument *_pdfDocument;
 
+    /* Password panel (built in code) */
+    NSPanel           *_passwordPanel;
+    NSSecureTextField *_passwordField;
+
     /* Print panel — loaded from PrintPanel.gorm */
+    NSArray                *_printNibObjects;
     IBOutlet NSPanel       *_printPanel;
     IBOutlet NSPopUpButton *_printerPopup;
     IBOutlet NSMatrix      *_radioMatrix;   /* radio: All / Current / Range */
@@ -27,9 +32,6 @@
     NSPanel     *_printProgressPanel;
     NSTextField *_printProgressLabel;
     NSTask      *_printTask;
-
-    NSInteger _currentPage;
-    NSInteger _pageCount;
 }
 
 /** The parsed PDF document. Available after -readFromFile:ofType:. */

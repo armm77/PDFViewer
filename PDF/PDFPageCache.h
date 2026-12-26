@@ -1,6 +1,6 @@
 /*
     Project: PDFViewer
-    Copyright (C) 2026 Andres Morales
+    Copyright (C) 2020-2026 Andres Morales
 
     This program is free software; you can redistribute it and/or modify
     it under the terms of the GNU General Public License as published by
@@ -14,13 +14,15 @@
 /**
  * PDFPageCache
  *
- * An NSCache-backed store that maps page index + render width to
- * pre-rendered NSImage objects.
+ * Maps page index + render width to pre-rendered NSImage objects.
  *
- * The cache is automatically purged by the system under memory
- * pressure. The maximum cost defaults to 128 MB (see PDFPageCache.m);
- * a different limit can be provided via the PDFPageCacheMaxCostBytes
- * user default, read at startup.
+ * When the images take more than the limit, the ones used longest ago are
+ * dropped. The last one is always kept, even if it is larger than the limit.
+ * NSCache is not used because that of GNUstep only drops objects that conform
+ * to NSDiscardableContent, so its limit has no effect on images.
+ *
+ * The limit defaults to 128 MB (see PDFPageCache.m); a different one can be
+ * provided via the PDFPageCacheMaxCostBytes user default, read at startup.
  *
  * All methods must be called from the main thread.
  */
@@ -63,7 +65,10 @@ extern CGFloat PDFViewerScaleCalibration(void);
 @interface PDFPageCache : NSObject
 {
 @private
-    NSCache *_cache;
+    NSMutableDictionary *_images;     /* key → NSImage */
+    NSMutableArray      *_keys;       /* the same keys, the last used at the end */
+    NSInteger            _cost;       /* bytes taken by _images */
+    NSInteger            _costLimit;
 }
 
 /**
@@ -73,21 +78,13 @@ extern CGFloat PDFViewerScaleCalibration(void);
 + (instancetype)sharedCache;
 
 /**
- * Returns a cached image for @a page at @a width, or nil if not cached.
+ * The image of @a page at @a width, drawn now if it is not kept;
+ * nil when it cannot be drawn.
  */
-- (NSImage *)cachedImageForPage:(PDFPage *)page width:(CGFloat)width;
-
-/**
- * Stores @a image for @a page at @a width.
- * Cost is estimated from the image bitmap size in bytes.
- */
-- (void)cacheImage:(NSImage *)image forPage:(PDFPage *)page width:(CGFloat)width;
+- (NSImage *)imageForPage:(PDFPage *)page width:(CGFloat)width;
 
 /** Removes all cached entries for a given document path. */
 - (void)invalidateEntriesForDocumentPath:(NSString *)path;
-
-/** Removes all entries from the cache. */
-- (void)invalidateAll;
 
 /**
  * Updates the maximum cache cost from NSUserDefaults.
