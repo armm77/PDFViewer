@@ -77,8 +77,21 @@
     }
 }
 
+/* Some submenus of PDFViewer.gorm (Info and Open Recent) were saved without the
+ * action every submenu has, and GNUstep draws an item without one disabled. */
+static void EnableSubmenus(NSMenu *menu)
+{
+    for (NSMenuItem *item in [menu itemArray]) {
+        if (![item hasSubmenu]) continue;
+        if ([item action] == NULL) [item setAction:@selector(submenuAction:)];
+        EnableSubmenus([item submenu]);
+    }
+}
+
 - (void)applicationDidFinishLaunching:(NSNotification *)notification
 {
+    EnableSubmenus([NSApp mainMenu]);
+
     /* Pre-load printer list in background so NSPrintPanel opens faster */
     dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_LOW, 0), ^{
         [NSPrinter printerNames];
