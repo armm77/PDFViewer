@@ -31,6 +31,16 @@ construido sobre GNUstep y Poppler.
 - Preferencias — interpretación del 100 %, iniciar en la última página vista, modo de vista inicial
 - Interfaz con estilo NEXTSPACE/NeXT (`NSNeXTBezelStyle`)
 
+### Capturas
+
+![Una página con la barra de miniaturas](Screenshots/Pages.png)
+
+![Texto encontrado en el modo continuo](Screenshots/Find.png)
+
+![La información y las fuentes de un documento](Screenshots/Info.png)
+
+El documento que se ve es el manual de [Nettle](https://www.lysator.liu.se/~nisse/nettle/), que es de dominio público.
+
 ---
 
 ## Requisitos
@@ -176,6 +186,7 @@ PDFViewer/
 │   ├── FontsInfoPanel.h/m        — panel de fuentes (construido en código)
 │   ├── AboutPanel.h/m            — panel Acerca de
 │   ├── PreferencesPanel.h/m      — panel de preferencias
+├── Screenshots/                  — imágenes de este archivo
 ├── Resources/
 │   ├── PDFViewer.gorm            — menú principal y ventana principal
 │   ├── InfoPanel.gorm            — panel de información

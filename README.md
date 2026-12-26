@@ -30,6 +30,16 @@ A PDF document viewer for [NEXTSPACE](https://github.com/trunkmaster/nextspace),
 - Preferences — 100% scale interpretation, start on the last viewed page, first-time view mode
 - NEXTSPACE/NeXT visual style (`NSNeXTBezelStyle` throughout)
 
+### Screenshots
+
+![A page with the thumbnail sidebar](Screenshots/Pages.png)
+
+![Text found in the continuous mode](Screenshots/Find.png)
+
+![The information and the fonts of a document](Screenshots/Info.png)
+
+The document shown is the manual of [Nettle](https://www.lysator.liu.se/~nisse/nettle/), which is in the public domain.
+
 ---
 
 ## Requirements
@@ -175,6 +185,7 @@ PDFViewer/
 │   ├── FontsInfoPanel.h/m        — document fonts panel (built in code)
 │   ├── AboutPanel.h/m            — About panel
 │   ├── PreferencesPanel.h/m      — Preferences panel
+├── Screenshots/                  — images of this file
 ├── Resources/
 │   ├── PDFViewer.gorm            — main menu and application window
 │   ├── InfoPanel.gorm            — document info panel
