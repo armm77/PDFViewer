@@ -251,6 +251,11 @@ static NSString *const kZoomLevelIndexKey    = @"PDFViewerSavedZoomLevelIndex";
     [self _syncZoomPopup];
 
     /* ── Total-pages label: left-align so "of N" isn't clipped ── */
+    /* Return in the field goes to that page; leaving the field does not. */
+    [_pageField setTarget:self];
+    [_pageField setAction:@selector(goToPageFromField:)];
+    [[_pageField cell] setSendsActionOnEndEditing:NO];
+
     if (_totalLabel != nil) {
         [_totalLabel setAlignment:NSLeftTextAlignment];
         [[_totalLabel cell] setAlignment:NSLeftTextAlignment];
