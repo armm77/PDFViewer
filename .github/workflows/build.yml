@@ -27,11 +27,11 @@ jobs:
           - name: Debian 13
             image: debian:13
             install: apt-get -q -y update && apt-get -q -y install
-            packages: sudo curl cmake clang git make pkg-config libpoppler-glib-dev libcairo2-dev libglib2.0-dev
+            packages: sudo curl cmake clang git make pkg-config libpoppler-glib-dev libcairo2-dev libfontconfig-dev libglib2.0-dev
           - name: Fedora 44
             image: fedora:44
             install: dnf -y install
-            packages: sudo curl cmake clang git make which binutils binutils-gold openssh-clients pkgconf poppler-glib-devel cairo-devel glib2-devel
+            packages: sudo curl cmake clang git make which binutils binutils-gold openssh-clients pkgconf poppler-glib-devel cairo-devel fontconfig-devel glib2-devel
     env:
       DEBIAN_FRONTEND: noninteractive
 

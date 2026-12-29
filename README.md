@@ -66,6 +66,7 @@ sudo apt-get update
 sudo apt-get install \
     libpoppler-glib-dev \
     libcairo2-dev \
+    libfontconfig-dev \
     libglib2.0-dev
 ```
 
@@ -75,13 +76,14 @@ sudo apt-get install \
 sudo dnf install \
     poppler-glib-devel \
     cairo-devel \
+    fontconfig-devel \
     glib2-devel
 ```
 
 ### FreeBSD
 
 ```bash
-sudo pkg install gmake pkgconf poppler-glib cairo glib
+sudo pkg install gmake pkgconf poppler-glib cairo fontconfig glib
 ```
 
 To print, CUPS is needed as well. Add `cups-pdf` for a printer that writes PDF files:
@@ -170,6 +172,7 @@ PDFViewer/
 ├── PDF/
 │   ├── PDFDocument.h/m           — PopplerDocument wrapper; metadata, font info
 │   ├── PDFPage.h/m               — PopplerPage wrapper; rendering and text search
+│   ├── PDFFontSubstitutes.h/m    — substitutes of the fonts a document does not embed
 │   ├── PDFPageCache.h/m          — rendered page images, with a memory limit
 ├── Views/
 │   ├── DocumentScrollView.h/m    — shows only the scrollers the document needs
@@ -185,6 +188,7 @@ PDFViewer/
 │   ├── FontsInfoPanel.h/m        — document fonts panel (built in code)
 │   ├── AboutPanel.h/m            — About panel
 │   ├── PreferencesPanel.h/m      — Preferences panel
+│   ├── FontSubstitutesBox.h/m    — its lists to choose the substitutes of fonts (built in code)
 ├── Screenshots/                  — images of this file
 ├── Resources/
 │   ├── PDFViewer.gorm            — main menu and application window
@@ -267,6 +271,25 @@ and refreshes automatically when the active document changes.
 
 ---
 
+## Fonts that are not embedded
+
+Some documents, mostly old ones, name their fonts but do not carry them. The original is
+used if it is installed. Otherwise `PDFFontSubstitutes` has a table with the nearest
+ones for the common typefaces, chosen by comparing the widths of their letters: for example,
+Bitstream Charter for Caslon, P052 for Palatino, C059 for Century and Helvetica for Univers.
+Any other is left to fontconfig. The panel above shows the one in use. The letters keep the
+positions of the original font, so the spacing is not perfect.
+
+Others can be chosen in the Preferences panel, for the fonts of the table and for any other;
+they count for the documents opened from then on. Also from the terminal, with the name of the
+font, or a part of it, and that of its substitute, or a list of them:
+
+```bash
+defaults write PDFViewer PDFViewerFontSubstitutes '{ Caslon = "Charis SIL"; Futura = (Jost, Helvetica); }'
+```
+
+---
+
 ## NSUserDefaults keys
 
 | Key | Type | Default | Description |
@@ -280,6 +303,7 @@ and refreshes automatically when the active document changes.
 | `PDFViewerThumbnailsVisible` | Bool | `NO` | Whether the thumbnail sidebar was visible |
 | `PDFViewerSavedZoomMode` | Integer | `101` | Remembered zoom (0 = fixed level, 100 = Fit Width, 101 = Fit Page) |
 | `PDFViewerSavedZoomLevelIndex` | Integer | `2` | Remembered fixed level (0 = 50% … 2 = 100% … 8 = 250%) |
+| `PDFViewerFontSubstitutes` | Dictionary | — | Your own substitutes for fonts that are not embedded (see above) |
 
 ---
 

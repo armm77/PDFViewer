@@ -8,6 +8,7 @@
     (at your option) any later version.
 */
 #import "PreferencesPanel.h"
+#import "FontSubstitutesBox.h"
 #import "../PDF/PDFPageCache.h"
 
 /* Popup item titles (kept identical between populate and read). */
@@ -19,7 +20,15 @@ static NSString *const kScalePrintTitle = @"Size on screen = printout";
 - (void)awakeFromNib
 {
     /* Called by GORM after all outlets are connected. */
+    [self _addFontsBox];
     [self _loadCurrentValues];
+}
+
+/** Closed without OK, the panel forgets the fonts chosen in it. */
+- (void)makeKeyAndOrderFront:(id)sender
+{
+    if (![self isVisible]) [_fontsBox reload];
+    [super makeKeyAndOrderFront:sender];
 }
 
 /* ── Actions ── */
@@ -63,6 +72,9 @@ static NSString *const kScalePrintTitle = @"Size on screen = printout";
     /* ── First-time view mode (0 = Single Page, 1 = Continuous) ── */
     [defaults setInteger:_firstTimeViewIndex forKey:PDFViewerFirstTimeViewModeKey];
 
+    /* ── Substitutes of the fonts that are not in the document ── */
+    [_fontsBox save];
+
     [defaults synchronize];
 
     /* Let open windows re-render at the new 100% calibration. */
@@ -74,6 +86,52 @@ static NSString *const kScalePrintTitle = @"Size on screen = printout";
 }
 
 /* ── Private ── */
+
+/** Makes room under what Preferences.gorm has for the box of the fonts. The button
+ *  stays at the bottom, in the corner. */
+- (void)_addFontsBox
+{
+    if (_fontsBox != nil) return;
+
+    const CGFloat wider = 52.0, taller = 380.0, gap = 6.0;
+
+    NSView *content = [self contentView];
+    NSSize  size    = [content frame].size;
+    NSRect  box     = NSZeroRect;
+    CGFloat bottom  = 0.0;
+
+    [content setAutoresizesSubviews:NO];
+    [self setContentSize:NSMakeSize(size.width + wider, size.height + taller)];
+    for (NSView *view in [[content subviews] copy]) {
+        NSRect frame = [view frame];
+        if ([view isKindOfClass:[NSButton class]]) {
+            frame.origin.x += wider;
+            bottom = NSMaxY(frame) + gap;
+        } else {
+            frame.origin.y   += taller;
+            frame.size.width += wider;
+            box = frame;
+        }
+        [view setFrame:frame];
+
+        /* The popups are as wide as the lists below. */
+        if ([view isKindOfClass:[NSBox class]]) {
+            NSView *inside = [(NSBox *)view contentView];
+            for (NSView *control in [inside subviews]) {
+                if (![control isKindOfClass:[NSPopUpButton class]]) continue;
+                NSRect popup = [control frame];
+                popup.size.width = NSMaxX([inside bounds]) - 5.0 - NSMinX(popup);
+                [control setFrame:popup];
+            }
+        }
+    }
+    [content setAutoresizesSubviews:YES];
+
+    _fontsBox = [[FontSubstitutesBox alloc]
+        initWithFrame:NSMakeRect(NSMinX(box), bottom, NSWidth(box),
+                                 NSMinY(box) - gap - bottom)];
+    [content addSubview:_fontsBox];
+}
 
 - (void)_loadCurrentValues
 {

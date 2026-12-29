@@ -9,6 +9,7 @@
 */
 #import "PDFDocument.h"
 #import "PDFPage.h"
+#import "PDFFontSubstitutes.h"
 
 #include <poppler/glib/poppler.h>
 #include <poppler/glib/poppler-document.h>
@@ -100,6 +101,8 @@ NSStringFromGCharTransfer(gchar *str)
         path = [[[NSFileManager defaultManager] currentDirectoryPath]
                    stringByAppendingPathComponent:path];
     }
+
+    PDFInstallFontSubstitutes();
 
     GError *gerror = NULL;
     gchar  *uri    = g_filename_to_uri([path fileSystemRepresentation],

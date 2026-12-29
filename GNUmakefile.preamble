@@ -1,6 +1,7 @@
 ADDITIONAL_OBJCFLAGS += \
     $(shell pkg-config --cflags poppler-glib) \
     $(shell pkg-config --cflags cairo) \
+    $(shell pkg-config --cflags fontconfig) \
     -fobjc-arc \
     -Wall \
     -Wno-import \
@@ -9,6 +10,7 @@ ADDITIONAL_OBJCFLAGS += \
 ADDITIONAL_LDFLAGS += \
     $(shell pkg-config --libs poppler-glib) \
     $(shell pkg-config --libs cairo) \
+    $(shell pkg-config --libs fontconfig) \
     -ldispatch
 
 # NEXTSPACE DesktopKit — provides NXTOpenPanel / NXTSavePanel.

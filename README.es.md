@@ -67,6 +67,7 @@ sudo apt-get update
 sudo apt-get install \
     libpoppler-glib-dev \
     libcairo2-dev \
+    libfontconfig-dev \
     libglib2.0-dev
 ```
 
@@ -76,13 +77,14 @@ sudo apt-get install \
 sudo dnf install \
     poppler-glib-devel \
     cairo-devel \
+    fontconfig-devel \
     glib2-devel
 ```
 
 ### FreeBSD
 
 ```bash
-sudo pkg install gmake pkgconf poppler-glib cairo glib
+sudo pkg install gmake pkgconf poppler-glib cairo fontconfig glib
 ```
 
 Para imprimir hace falta además CUPS. Con `cups-pdf` se añade una impresora que escribe archivos PDF:
@@ -171,6 +173,7 @@ PDFViewer/
 ├── PDF/
 │   ├── PDFDocument.h/m           — wrapper PopplerDocument; metadatos, fuentes
 │   ├── PDFPage.h/m               — wrapper PopplerPage; renderizado y búsqueda
+│   ├── PDFFontSubstitutes.h/m    — sustitutas de las fuentes que un documento no trae
 │   ├── PDFPageCache.h/m          — imágenes de páginas dibujadas, con límite de memoria
 ├── Views/
 │   ├── DocumentScrollView.h/m    — muestra solo las barras que el documento necesita
@@ -186,6 +189,7 @@ PDFViewer/
 │   ├── FontsInfoPanel.h/m        — panel de fuentes (construido en código)
 │   ├── AboutPanel.h/m            — panel Acerca de
 │   ├── PreferencesPanel.h/m      — panel de preferencias
+│   ├── FontSubstitutesBox.h/m    — sus listas para elegir las sustitutas de fuentes (hechas en código)
 ├── Screenshots/                  — imágenes de este archivo
 ├── Resources/
 │   ├── PDFViewer.gorm            — menú principal y ventana principal
@@ -258,6 +262,25 @@ porque GNUstep no refleja correctamente el default de CUPS. El trabajo se envía
 
 ---
 
+## Fuentes que no vienen en el documento
+
+Algunos documentos, casi siempre antiguos, nombran sus fuentes pero no las llevan dentro. Si la
+original está instalada, se usa. Si no, `PDFFontSubstitutes` tiene una tabla con las más
+cercanas a las letras comunes, elegidas comparando el ancho de sus letras: por ejemplo,
+Bitstream Charter para Caslon, P052 para Palatino, C059 para Century y Helvetica para Univers.
+Las demás quedan en manos de fontconfig. El panel de fuentes muestra cuál se usa. Cada letra
+conserva la posición de la fuente original, así que la separación no queda perfecta.
+
+Se pueden elegir otras en el panel de Preferencias, para las fuentes de la tabla y para
+cualquier otra; valen para los documentos que se abran desde entonces. También desde la
+terminal, con el nombre de la fuente, o una parte, y el de su sustituta, o una lista:
+
+```bash
+defaults write PDFViewer PDFViewerFontSubstitutes '{ Caslon = "Charis SIL"; Futura = (Jost, Helvetica); }'
+```
+
+---
+
 ## Claves de NSUserDefaults
 
 | Clave | Tipo | Por defecto | Descripción |
@@ -271,6 +294,7 @@ porque GNUstep no refleja correctamente el default de CUPS. El trabajo se envía
 | `PDFViewerThumbnailsVisible` | Bool | `NO` | Si las miniaturas estaban a la vista |
 | `PDFViewerSavedZoomMode` | Integer | `101` | Zoom recordado (0 = nivel fijo, 100 = Fit Width, 101 = Fit Page) |
 | `PDFViewerSavedZoomLevelIndex` | Integer | `2` | Nivel fijo recordado (0 = 50 % … 2 = 100 % … 8 = 250 %) |
+| `PDFViewerFontSubstitutes` | Dictionary | — | Sustitutas propias de las fuentes que no vienen en el documento (ver arriba) |
 
 ---
 

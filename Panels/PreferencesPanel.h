@@ -9,6 +9,8 @@
 */
 #import <AppKit/AppKit.h>
 
+@class FontSubstitutesBox;
+
 /**
  * PreferencesPanel
  *
@@ -22,6 +24,7 @@
  *   PDFViewerScaleMode           (NSInteger, PDFViewerScaleMode)
  *   PDFViewerRestoreLastPage     (BOOL)
  *   PDFViewerFirstTimeViewMode   (NSInteger, 0=Single Page, 1=Continuous)
+ *   PDFViewerFontSubstitutes     (NSDictionary, see PDFFontSubstitutes.h)
  *
  * Outlets connected in Preferences.gorm:
  *   _scaleModePopup         NSPopUpButton (items added in code)
@@ -39,6 +42,8 @@
      * update indexOfSelectedItem after a programmatic selectItemAtIndex:. */
     NSInteger _scaleModeIndex;
     NSInteger _firstTimeViewIndex;
+
+    FontSubstitutesBox *_fontsBox;   /* made in code, under those of the gorm */
 }
 
 - (IBAction)scaleModeChanged:(id)sender;

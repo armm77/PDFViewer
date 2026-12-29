@@ -54,8 +54,10 @@ PDFViewer_OBJC_FILES = \
     Panels/AboutPanel.m \
     Panels/FindPanel.m \
     Panels/PreferencesPanel.m \
+    Panels/FontSubstitutesBox.m \
     PDF/PDFDocument.m \
     PDF/PDFPage.m \
+    PDF/PDFFontSubstitutes.m \
     PDF/PDFPageCache.m
 
 # ── Header search path ────────────────────────────────────────────────────────
